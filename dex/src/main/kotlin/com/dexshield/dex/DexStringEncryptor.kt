@@ -62,8 +62,12 @@ object DexStringEncryptor {
         RUNTIME_TYPE, RUNTIME_METHOD, listOf(STRING_DESC), STRING_DESC
     )
 
-    /** Encripta las cadenas del [input] y devuelve el DEX resultante + métricas. */
-    fun encrypt(input: ByteArray, apiLevel: Int? = null): Result {
+    /**
+     * Encripta las cadenas del [input]. Si [onlyMethods] no es nulo, solo
+     * cifra los `const-string` de esos métodos (`clase->nombre(proto)ret`) —
+     * ofuscación dirigida cost-aware. Con nulo, cifra todo.
+     */
+    fun encrypt(input: ByteArray, apiLevel: Int? = null, onlyMethods: Set<String>? = null): Result {
         val opcodes = if (apiLevel != null) Opcodes.forApi(apiLevel) else Opcodes.getDefault()
         val dex = DexBackedDexFile(opcodes, input)
 
@@ -75,7 +79,9 @@ object DexStringEncryptor {
             val newMethods = ArrayList<ImmutableMethod>()
             for (method in cls.methods) {
                 val impl = method.implementation
-                if (impl == null) {
+                val key = "${method.definingClass}->${method.name}(" +
+                    method.parameterTypes.joinToString("") { it.toString() } + ")" + method.returnType
+                if (impl == null || (onlyMethods != null && key !in onlyMethods)) {
                     newMethods.add(ImmutableMethod.of(method))
                     continue
                 }

@@ -274,6 +274,8 @@ class ProtectApkCommand : CliktCommand(
         help = "SHA-256 (hex) del cert de firma esperado; verificación nativa anti-tamper")
     private val seed by option("--seed",
         help = "Semilla de diversificación (reproducible); por defecto aleatoria por build").long()
+    private val targetStrings by option("--target-strings",
+        help = "Cifra strings solo en código sensible (cripto/llaves/licencia)").flag()
     private val obfuscateResources by option("--obfuscate-resources",
         help = "Ofusca los nombres en resources.arsc (IDs intactos)").flag()
     private val resourceKeep by option("--resource-keep", help = "Nombre de recurso a preservar (repetible)").multiple()
@@ -295,6 +297,7 @@ class ProtectApkCommand : CliktCommand(
             raspNative = base.raspNative || raspClass != null,
             raspInjectClass = raspClass ?: base.raspInjectClass,
             raspSignatureSha256 = raspSignature ?: base.raspSignatureSha256,
+            targetStrings = base.targetStrings || targetStrings,
             obfuscateResources = base.obfuscateResources || obfuscateResources,
             resourceKeep = (base.resourceKeep + resourceKeep).distinct(),
             keep = (base.keep + keep).distinct(),

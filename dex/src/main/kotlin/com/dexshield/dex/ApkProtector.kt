@@ -53,6 +53,11 @@ object ApkProtector {
          * romper apps reales. Activado por defecto.
          */
         val autoKeepReflection: Boolean = true,
+        /**
+         * Ofuscación dirigida: cifra strings SOLO en el código sensible
+         * (cripto/llaves/licencia), minimizando overhead. Ver SensitivityAnalyzer.
+         */
+        val targetStrings: Boolean = false,
         /** Ofusca los nombres de recursos en `resources.arsc` (IDs intactos). */
         val obfuscateResources: Boolean = false,
         /** Nombres de recurso a preservar (p. ej. accedidos por `getIdentifier`). */
@@ -148,7 +153,9 @@ object ApkProtector {
                 virtualsRenamed += r.renamed
             }
             if (options.encryptStrings) {
-                val r = DexStringEncryptor.encrypt(bytes)
+                val only = if (options.targetStrings)
+                    SensitivityAnalyzer.analyze(bytes).sensitiveMethods else null
+                val r = DexStringEncryptor.encrypt(bytes, onlyMethods = only)
                 bytes = r.dexBytes
                 stringsEncrypted += r.encrypted
             }
