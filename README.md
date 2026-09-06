@@ -266,6 +266,26 @@ Portal via `com.gradle.plugin-publish`.
 
 ---
 
+## Research
+
+DexShield is also a **reproducible research platform**. Two contributions set it
+apart from a plain DexGuard reimplementation, both with artifacts in this repo:
+
+- **Per-build diversification** — every build produces a different name scheme
+  *and* a different string-encryption key, so analysis of one build does not
+  transfer to another (defeats pattern/signature-based deobfuscation). A fixed
+  `--seed` makes builds reproducible. Verified on real devices.
+- **LLM-assisted reverse-engineering resistance benchmark** — a reproducible
+  benchmark ([`bench/llm-resistance`](bench/llm-resistance)) that measures how
+  well a large language model can reverse-engineer protected vs. plain code. In a
+  pilot, an assistant's recovery drops from **1.00 (plain) to 0.33 (protected)**.
+
+A draft paper is in [`paper/`](paper) —
+*"DexShield: An Open, Diversified and LLM-Measured Android Application Protection
+Platform."* The paper is explicit that the individual techniques are not novel;
+the contribution is the open, diversified, measurable integration, and its
+evaluation is stated as preliminary.
+
 ## Roadmap
 
 | Phase | Content | Status |

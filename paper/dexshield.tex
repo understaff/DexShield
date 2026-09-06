@@ -1,0 +1,248 @@
+\documentclass[11pt,a4paper]{article}
+
+% Self-contained: uses only standard packages so it compiles on any TeX install.
+\usepackage[utf8]{inputenc}
+\usepackage[T1]{fontenc}
+\usepackage[margin=1in]{geometry}
+\usepackage{booktabs}
+\usepackage{listings}
+\usepackage{xcolor}
+\usepackage{hyperref}
+\usepackage{url}
+\usepackage{abstract}
+
+\hypersetup{colorlinks=true,linkcolor=blue,citecolor=blue,urlcolor=blue}
+
+\lstset{
+  basicstyle=\ttfamily\small,
+  breaklines=true,
+  frame=single,
+  columns=fullflexible,
+  backgroundcolor=\color{gray!8},
+  keepspaces=true
+}
+
+\title{\textbf{DexShield: An Open, Diversified and LLM-Measured\\ Android Application Protection Platform}}
+\author{Ivan Garibay}
+\date{Draft --- 2026}
+
+\begin{document}
+\maketitle
+
+\begin{abstract}
+Commercial Android hardening tools such as DexGuard implement name obfuscation,
+string encryption, resource obfuscation and runtime application self-protection
+(RASP), but they are closed, expensive, and impossible to audit or measure
+independently. We present \textbf{DexShield}, an open-source (Apache~2.0)
+Android protection platform that reimplements these techniques in a clean-room,
+modular pipeline and adds two contributions that a closed tool cannot offer.
+First, DexShield operates directly on the \emph{final} application package
+(post-D8/R8): it rewrites the shipped \texttt{classes.dex}, the binary
+\texttt{AndroidManifest.xml} and \texttt{resources.arsc}, and it ships a native
+C/JNI RASP whose signature verification reads the APK v2 signing block in native
+code and is therefore not defeated by hooking a managed API. Second, DexShield
+is \emph{diversified} and \emph{measured}: every build produces a distinct name
+scheme and a distinct string-encryption key, defeating pattern/signature-based
+deobfuscation; and we introduce a reproducible benchmark that quantifies
+resistance to \emph{LLM-assisted} reverse engineering---an increasingly common
+threat that existing evaluations ignore. We verify correctness by installing and
+executing protected applications on physical Android devices, and report a pilot
+of the LLM-resistance benchmark in which an assistant's recovery drops from
+$1.00$ on the unprotected build to $0.33$ on the protected one. DexShield is, to
+our knowledge, the first open platform that makes Android protection auditable,
+diversifiable and empirically measurable against modern deobfuscation.
+\end{abstract}
+
+\section{Introduction}
+Android applications are routinely reverse-engineered to steal intellectual
+property, forge licenses, extract secrets, or repackage malware into legitimate
+apps. Developers defend with obfuscation and RASP, but the strongest tools
+(e.g., DexGuard~\cite{dexguard}) are proprietary: their transformations cannot
+be audited, their strength cannot be measured independently, and they cannot be
+extended. Open tools such as ProGuard~\cite{proguard} and R8~\cite{r8} shrink and
+rename but do not encrypt strings, obfuscate resources, or provide RASP.
+
+Two shifts motivate a new open platform. (1) Protection is only as strong as its
+weakest static \emph{and} dynamic surface: obfuscating the pre-compilation
+bytecode leaves the shipped DEX, manifest, resources and native code exposed, and
+a managed anti-tamper check is defeated by the same hooking framework it tries to
+detect. (2) Reverse engineering is increasingly \emph{LLM-assisted}: large
+language models summarize decompiled code, recover intent, and suggest
+deobfuscations. Protection tools are still evaluated against 2015-era pattern
+matchers, not against this threat.
+
+We present \textbf{DexShield}, which addresses both. Our contributions are:
+\begin{itemize}
+  \item A clean-room, open-source, extensible reimplementation of DexGuard-style
+  protections that operates on the \emph{final} APK (DEX, binary manifest,
+  \texttt{resources.arsc}) plus a native C/JNI RASP with un-hookable v2
+  signature verification (\S\ref{sec:design}).
+  \item \emph{Per-build diversification} of both the name scheme and the
+  string-encryption key, so no two builds of the same app share obfuscation
+  artifacts (\S\ref{sec:diversify}).
+  \item A reproducible \emph{LLM-assisted reverse-engineering resistance}
+  benchmark and a pilot result (\S\ref{sec:llm}).
+  \item Correctness verified by installing and running protected apps on
+  physical devices (\S\ref{sec:eval}).
+\end{itemize}
+We are explicit that the individual protection techniques are not new; the
+contribution is an open, reproducible platform and its diversification and
+measurement.
+
+\section{Background and Related Work}
+\textbf{Obfuscation.} Collberg et al.~\cite{collberg1997taxonomy} give the
+classic taxonomy (layout, data, control-flow). Name obfuscation and string
+encryption are layout/data transforms; DexShield applies them at the Dalvik
+(DEX) level using dexlib2~\cite{smali} and at the JVM level using ASM~\cite{asm}.
+
+\textbf{Software diversity.} Randomizing a program per build or per install to
+break ``break-once-run-everywhere'' attacks dates to Cohen~\cite{cohen1993operating}
+and is surveyed by Larsen et al.~\cite{larsen2014sok}. We apply diversity to
+obfuscation artifacts specifically to defeat pattern-based deobfuscation.
+
+\textbf{Deobfuscation.} DeGuard~\cite{bichsel2016statistical} statistically
+recovers obfuscated Android names from a learned model. Modern practice adds
+LLMs, which we treat as a first-class adversary and measure directly.
+
+\textbf{Anti-tamper.} Verifying the signing certificate is standard, but doing it
+through Android's \texttt{PackageManager} is hookable. We read the APK v2 signing
+block~\cite{apksigv2} in native code, and detect Frida~\cite{frida} natively.
+
+\section{Design and Architecture}\label{sec:design}
+DexShield is organized as a pipeline of independent transforms over a shared
+class pool, plus a DEX backend and a native module.
+
+\textbf{Two levels.} The JVM pipeline (ASM) protects \texttt{.class} bytecode
+before D8. The \emph{DEX backend} (dexlib2) protects the \emph{final} APK after
+D8/R8, which is what actually ships. The backend provides:
+\begin{itemize}
+  \item \textbf{Name obfuscation}: classes (whole reference graph, package
+  preserved to keep package-private access valid), \texttt{private}/\texttt{static}
+  members, and virtual methods---renamed consistently across each override chain,
+  only for hierarchies internal to the DEX, never touching framework overrides.
+  \item \textbf{Manifest components}: Activities/Services renamed in the DEX
+  \emph{and} the binary \texttt{AndroidManifest.xml}, coordinated (relative
+  \texttt{.Name} values resolved against the \texttt{package}).
+  \item \textbf{Resources}: \texttt{resources.arsc} entry names shortened while
+  resource IDs are preserved, so code and compiled XML keep resolving.
+  \item \textbf{DEX string encryption}: \texttt{const-string} literals replaced by
+  ciphertext plus an injected AES-256 decrypt runtime.
+  \item \textbf{Strip-debug} and \textbf{reflection/JNI-aware keep}: classes and
+  members referenced by name (\texttt{Class.forName}, \texttt{getMethod},
+  \texttt{native}) are preserved automatically so aggressive obfuscation does not
+  break real apps.
+\end{itemize}
+
+\textbf{Native RASP.} A C/JNI library (\texttt{libdexshieldrasp.so}) provides
+anti-debug (\texttt{TracerPid}), anti-Frida (\texttt{/proc/self/maps} scan and
+the default frida-server port), and \emph{signature verification}: it locates the
+running \texttt{base.apk} via \texttt{/proc/self/maps}, parses the APK v2 signing
+block, computes the SHA-256 of the signing certificate with a built-in
+implementation, and compares it to a value baked into the \texttt{.so} at
+protection time. Because the certificate is read in native code, an attacker
+cannot bypass the check by hooking a Java API. The library and a bootstrap call
+are injected into the APK by the protector.
+
+The output APK is intentionally left \emph{unsigned}: DexShield never handles key
+material; the developer re-signs with their own key.
+
+\section{Per-Build Diversification}\label{sec:diversify}
+DexShield diversifies two artifacts per build, seeded by a per-build value
+(random by default; fixable for reproducibility).
+
+\textbf{Name scheme.} A seeded generator draws short identifiers over a shuffled
+alphabet with a random start offset, remaining collision-free within each scope
+and using a distinct seed per DEX to avoid multidex clashes. Two builds map the
+same symbol to different names.
+
+\textbf{String key.} The AES-256 string-encryption key is derived from the build
+seed and baked into the injected decrypt runtime by patching its Base64 key
+constant. Two builds therefore differ in \emph{both} ciphertext and key.
+
+The effect is that an analysis of one build---manual or automated---does not
+transfer to another build of the same application, breaking the economic model of
+signature/pattern-based deobfuscation.
+
+\section{Measuring LLM-Assisted RE Resistance}\label{sec:llm}
+We introduce a reproducible benchmark. For each source sample we build a plain
+APK and a fully protected APK, disassemble both to a readable listing (the exact
+material a reverse engineer feeds to an LLM), and give an assistant only the
+disassembly to solve three tasks, scored $0$--$1$ against ground truth:
+\textbf{(T1)} describe what the code does; \textbf{(T2)} recover meaningful
+identifier names; \textbf{(T3)} extract the embedded secret from static code.
+Resistance is $1 - (\text{protected recovery} / \text{plain recovery})$.
+
+\textbf{Pilot.} On a license-validator sample (a $\times 31$ rolling-hash key
+derivation plus a hidden salt), an assistant scored as in Table~\ref{tab:llm}.
+On the protected build the salt is absent from the DEX (replaced by ciphertext
+and a decrypt call), identifier semantics are lost, and only the low-level
+algorithm shape survives---mean recovery drops from $1.00$ to $0.33$
+(resistance $\approx 0.67$).
+
+\begin{table}[h]
+\centering
+\caption{LLM recovery on one sample (0--1). Pilot; see limitations.}
+\label{tab:llm}
+\begin{tabular}{lcc}
+\toprule
+Task & Plain & Protected \\
+\midrule
+T1 Semantic (what it does) & 1.00 & 0.60 \\
+T2 Identifier recovery     & 1.00 & 0.30 \\
+T3 Secret extraction       & 1.00 & 0.10 \\
+\midrule
+Mean recovery              & \textbf{1.00} & \textbf{0.33} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Evaluation}\label{sec:eval}
+\textbf{Correctness.} We built minimal but representative Android applications
+(an Activity using a resource, a component with reflection, a class hierarchy
+with a secret), protected them with the full pipeline, re-signed them, and
+installed and executed them on two physical Android devices. In every case the
+protected app behaved identically to the original: renamed components launched
+from the updated manifest, resources resolved by ID despite renamed names,
+encrypted strings decrypted at runtime, and the native RASP executed in-process.
+When we re-signed a protected APK with a different key, the native signature
+check aborted the app---demonstrating anti-tamper end-to-end.
+
+\textbf{Diversification.} Two builds of the same app produced different name
+mappings and different baked AES keys and DEX bytes, while running identically;
+a fixed seed reproduced the build exactly.
+
+\textbf{LLM resistance.} Table~\ref{tab:llm} reports the pilot.
+
+\textbf{Overhead.} A full-pipeline protection adds the injected runtime(s) and
+the native library; a rigorous size/startup/runtime overhead study across a
+corpus is future work.
+
+\section{Discussion and Limitations}
+Our evaluation is preliminary and we state its bounds plainly. Correctness is
+shown on a handful of hand-built apps on two devices, not a large corpus of
+real-world APKs; a study of correctness at scale (e.g., over F-Droid) with an
+automated install-and-smoke-test harness is the natural next step. The
+LLM-resistance result is a single-sample pilot scored by one assistant that
+shares a family with tools used during development; a rigorous study needs a
+larger corpus and an independent panel of models via API, with multiple raters.
+The threat model for obfuscation is static: an attacker who \emph{runs} the app
+can observe decrypted strings---this is precisely what the RASP and anti-tamper
+defend, and the native anti-Frida detector's positive path (against a live Frida)
+remains to be validated. Finally, the individual transformations are not novel;
+the contribution is their open, diversified, measurable integration.
+
+\section{Conclusion}
+DexShield brings DexGuard-style protection into an open, auditable and extensible
+platform that operates on the final APK, diversifies every build, and---uniquely---%
+ships a reproducible benchmark for LLM-assisted reverse-engineering resistance.
+Correctness is verified on real devices. We hope the platform becomes a shared
+substrate for reproducible research on Android app protection.
+
+\vspace{0.5em}
+\noindent\textbf{Availability.} Source, benchmark and reproduction scripts:
+\url{https://github.com/garibayivan/DexShield}.
+
+\bibliographystyle{plain}
+\bibliography{refs}
+
+\end{document}
