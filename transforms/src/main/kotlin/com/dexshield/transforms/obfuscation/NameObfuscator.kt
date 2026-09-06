@@ -59,6 +59,7 @@ class NameObfuscator : Transform {
         val remapper = SimpleRemapper(remapMap)
         val remapped = mutableListOf<ProgramClass>()
 
+        val oldNames = pool.getAllClasses().map { it.name }.toList()
         for (programClass in pool.getAllClasses().toList()) {
             val newNode = ClassNode()
             programClass.node.accept(ClassRemapper(newNode, remapper))
@@ -67,16 +68,17 @@ class NameObfuscator : Transform {
             remapped.add(newClass)
         }
 
-        // Reconstruir el pool con las clases remapeadas.
-        val result = ClassPool()
-        remapped.forEach { result.addClass(it) }
+        // Mutar el pool in-place (contrato de Transform): reemplazar las clases
+        // por las remapeadas y NO tocar los recursos (assets, etc.).
+        oldNames.forEach { pool.removeClass(it) }
+        remapped.forEach { pool.addClass(it) }
 
         // Guardar mapping en notación con puntos para el mapping.txt.
         remapMap.forEach { (from, to) ->
             _mapping[from.replace('/', '.')] = to.replace('/', '.')
         }
 
-        return result
+        return pool
     }
 
     private fun planClass(

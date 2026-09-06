@@ -3,15 +3,14 @@ package com.dexshield.core.io
 import com.dexshield.core.classpool.ClassPool
 import java.io.File
 import java.util.jar.JarEntry
-import java.util.jar.JarFile
 import java.util.jar.JarOutputStream
 
 /**
  * Entrada/salida de archivos JAR/APK.
  *
- * DexShield carga las clases de un JAR de entrada a un [ClassPool], deja que
- * el pipeline las transforme, y reescribe un JAR de salida preservando los
- * recursos no-clase (assets, META-INF, etc.) sin tocarlos.
+ * DexShield carga las clases y recursos de un JAR de entrada a un [ClassPool],
+ * deja que el pipeline los transforme, y reescribe un JAR de salida desde el
+ * pool (los recursos pueden haber sido cifrados por el AssetEncryptor).
  */
 object JarIO {
 
@@ -22,10 +21,10 @@ object JarIO {
     }
 
     /**
-     * Escribe un JAR de salida: serializa cada clase del [pool] y copia
-     * verbatim las entradas no-clase del JAR original.
+     * Escribe un JAR de salida: serializa cada clase del [pool] y escribe los
+     * recursos no-clase tal como están en el pool (posiblemente ya cifrados).
      */
-    fun write(pool: ClassPool, originalJar: File, output: File) {
+    fun write(pool: ClassPool, output: File) {
         output.parentFile?.mkdirs()
 
         JarOutputStream(output.outputStream().buffered()).use { jos ->
@@ -37,15 +36,12 @@ object JarIO {
                 jos.closeEntry()
             }
 
-            // 2. Recursos no-clase del JAR original, copiados sin cambios.
-            JarFile(originalJar).use { jar ->
-                jar.entries().asSequence()
-                    .filter { !it.name.endsWith(".class") && !it.isDirectory }
-                    .forEach { entry ->
-                        jos.putNextEntry(JarEntry(entry.name))
-                        jar.getInputStream(entry).use { it.copyTo(jos) }
-                        jos.closeEntry()
-                    }
+            // 2. Recursos no-clase (assets, META-INF, ...) desde el pool.
+            for (name in pool.resourceNames()) {
+                val bytes = pool.getResource(name) ?: continue
+                jos.putNextEntry(JarEntry(name))
+                jos.write(bytes)
+                jos.closeEntry()
             }
         }
     }

@@ -4,6 +4,7 @@ import com.dexshield.core.config.ConfigParser
 import com.dexshield.core.config.DexShieldConfig
 import com.dexshield.core.io.JarIO
 import com.dexshield.core.pipeline.Pipeline
+import com.dexshield.transforms.encryption.AssetEncryptor
 import com.dexshield.transforms.encryption.StringEncryptor
 import com.dexshield.transforms.obfuscation.ControlFlowObfuscator
 import com.dexshield.transforms.obfuscation.MappingWriter
@@ -32,6 +33,7 @@ class DexShield(private val config: DexShieldConfig) {
     private val nameObfuscator = NameObfuscator()
     private val stringEncryptor = StringEncryptor()
     private val controlFlowObfuscator = ControlFlowObfuscator()
+    private val assetEncryptor = AssetEncryptor()
     private val raspInjector = RaspInjector()
 
     /** Ejecuta el pipeline sobre [input] y produce [output]. */
@@ -45,12 +47,13 @@ class DexShield(private val config: DexShieldConfig) {
             .register(nameObfuscator)
             .register(stringEncryptor)
             .register(controlFlowObfuscator)
+            .register(assetEncryptor)
             .register(raspInjector)
 
         val result = pipeline.execute(pool)
 
         if (!config.debug.dryRun) {
-            JarIO.write(result, input, output)
+            JarIO.write(result, output)
             log.info("Escrito {}", output.absolutePath)
 
             val mapOut = mappingFile ?: File(output.parentFile, "mapping.txt")

@@ -20,6 +20,8 @@ import java.util.jar.JarFile
 class ClassPool {
 
     private val classes = LinkedHashMap<String, ProgramClass>()
+    /** Recursos no-clase (assets, META-INF, ...), por nombre de entrada JAR. */
+    private val resources = LinkedHashMap<String, ByteArray>()
 
     val size: Int get() = classes.size
 
@@ -40,6 +42,22 @@ class ClassPool {
 
     fun removeClass(name: String) {
         classes.remove(name)
+    }
+
+    // --- Recursos no-clase ---
+
+    /** Añade/reemplaza un recurso. [name] es la ruta de entrada JAR (ej. `assets/x.txt`). */
+    fun addResource(name: String, bytes: ByteArray) {
+        resources[name] = bytes
+    }
+
+    fun getResource(name: String): ByteArray? = resources[name]
+
+    /** Nombres de todos los recursos no-clase. */
+    fun resourceNames(): Set<String> = resources.keys.toSet()
+
+    fun removeResource(name: String) {
+        resources.remove(name)
     }
 
     /**
@@ -75,15 +93,20 @@ class ClassPool {
     }
 
     companion object {
-        /** Carga todas las clases de un JAR/APK a un pool nuevo. */
+        /** Carga todas las clases y recursos de un JAR/APK a un pool nuevo. */
         fun fromJar(jarPath: String): ClassPool {
             val pool = ClassPool()
             JarFile(jarPath).use { jar ->
                 jar.entries().asSequence()
-                    .filter { it.name.endsWith(".class") }
+                    .filter { !it.isDirectory }
                     .forEach { entry ->
                         jar.getInputStream(entry).use { input: InputStream ->
-                            pool.addClass(input.readBytes())
+                            val bytes = input.readBytes()
+                            if (entry.name.endsWith(".class")) {
+                                pool.addClass(bytes)
+                            } else {
+                                pool.addResource(entry.name, bytes)
+                            }
                         }
                     }
             }

@@ -17,6 +17,11 @@ obfuscation:
   controlFlow:
     enabled: true
 
+encryption:
+  assets:
+    enabled: true
+    pattern: "assets/**"
+
 rasp:
   enabled: true
   detectors:

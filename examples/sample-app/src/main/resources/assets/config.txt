@@ -1,0 +1,1 @@
+endpoint=https://api.ejemplo-pos.com/v1
