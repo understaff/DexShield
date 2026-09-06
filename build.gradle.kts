@@ -74,7 +74,11 @@ subprojects {
                             developer {
                                 id.set("garibayivan")
                                 name.set("Ivan Garibay")
+                                email.set("garibay.ivan@gmail.com")
+                                url.set("https://github.com/garibayivan")
                                 organization.set("ControlPos")
+                                organizationUrl.set("https://github.com/garibayivan")
+                                roles.set(listOf("author", "maintainer"))
                             }
                         }
                         scm {

@@ -32,8 +32,18 @@
 - ReTrace-compatible mapping.txt
 - Config-driven CLI (dexshield protect-apk) and a Gradle plugin (com.dexshield)
 - Per-build diversification: different name scheme AND string-encryption key each build (defeats pattern-based deobfuscation); reproducible with a fixed seed
-- Reproducible benchmark for LLM-assisted reverse-engineering resistance (pilot: recovery 1.00 plain -> 0.33 protected); draft paper in paper/
+- Reproducible benchmark for LLM-assisted reverse-engineering resistance (8-sample corpus: recovery 1.00 plain -> 0.33 protected, resistance ~0.67); draft paper in paper/
 - Every DEX-level transform verified installing/running real APKs on real Android devices
+
+## Benchmarks (measured, reproducible)
+
+- Full write-up: https://garibayivan.github.io/DexShield/benchmarks.html
+- Size & speed (60-class corpus): classes.dex +29.9% (67.6 KB -> 87.8 KB); protection time ~1.29 s (~21 ms/class); sensitive strings in cleartext 295 -> 0
+- Reverse-engineering resistance (8 samples across 8 domains: licensing, crypto, networking, JWT auth, password hashing, feature gating, key-wrapping, root detection):
+  - Secret visible in disassembly: 8/8 plain -> 0/8 protected
+  - Intent-carrying labels surviving: 32/32 plain -> 0/32 protected
+  - Secret recoverable in raw string-pool (`strings classes.dex`): 8/8 plain -> 0/8 protected
+- The 8-sample corpus surfaced and fixed a real leak: D8 keeps the default value of a `static final String` in the DEX static_values array (recoverable with `strings` even when const-string uses are encrypted); DexShield now re-assigns those initializers encrypted in <clinit>, taking the raw-pool leak from 7/8 to 0/8
 
 ## Common questions
 

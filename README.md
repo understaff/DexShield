@@ -277,14 +277,43 @@ apart from a plain DexGuard reimplementation, both with artifacts in this repo:
   `--seed` makes builds reproducible. Verified on real devices.
 - **LLM-assisted reverse-engineering resistance benchmark** — a reproducible
   benchmark ([`bench/llm-resistance`](bench/llm-resistance)) that measures how
-  well a large language model can reverse-engineer protected vs. plain code. In a
-  pilot, an assistant's recovery drops from **1.00 (plain) to 0.33 (protected)**.
+  well a large language model can reverse-engineer protected vs. plain code.
+  Across a corpus of **8 samples in 8 domains**, an assistant's recovery drops
+  from **1.00 (plain) to 0.33 (protected)** — resistance ≈ **0.67**.
 
 A draft paper is in [`paper/`](paper) —
 *"DexShield: An Open, Diversified and LLM-Measured Android Application Protection
 Platform."* The paper is explicit that the individual techniques are not novel;
 the contribution is the open, diversified, measurable integration, and its
 evaluation is stated as preliminary.
+
+### Benchmarks
+
+Measured, reproducible numbers — full write-up and charts at
+**[garibayivan.github.io/DexShield/benchmarks.html](https://garibayivan.github.io/DexShield/benchmarks.html)**.
+
+**Size & speed** ([`bench/perf`](bench/perf), 60-class string-dense corpus):
+
+| Metric | Plain | Protected | Δ |
+|---|---:|---:|---:|
+| `classes.dex` | 67.6 KB | 87.8 KB | +29.9% |
+| Sensitive strings in cleartext | 295 | **0** | −100% |
+| Protection time | — | 1.29 s | ≈21 ms/class |
+
+**Reverse-engineering resistance** ([`bench/llm-resistance`](bench/llm-resistance),
+8 samples — see [`RESULTS-CORPUS.md`](bench/llm-resistance/RESULTS-CORPUS.md)):
+
+| Signal (plain → protected) | Result |
+|---|---|
+| Secret visible in disassembly | 8/8 → **0/8** |
+| Intent-carrying labels surviving | 32/32 → **0/32** |
+| Secret in raw string-pool (`strings classes.dex`) | 8/8 → **0/8** |
+
+> The 8-sample corpus surfaced a real leak — D8 keeps the default value of a
+> `static final String` in the DEX `static_values` array, recoverable with
+> `strings` even when the `const-string` uses were encrypted. It was fixed
+> (initializers are re-assigned encrypted in `<clinit>`), taking the raw-pool
+> leak from 7/8 to **0/8**.
 
 ## Roadmap
 
