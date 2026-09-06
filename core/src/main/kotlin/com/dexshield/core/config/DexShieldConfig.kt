@@ -30,7 +30,13 @@ data class ObfuscationConfig(
     /** light | medium | aggressive */
     val level: String = "medium",
     val names: NameObfuscationConfig = NameObfuscationConfig(),
-    val strings: StringObfuscationConfig = StringObfuscationConfig()
+    val strings: StringObfuscationConfig = StringObfuscationConfig(),
+    val controlFlow: ControlFlowConfig = ControlFlowConfig()
+)
+
+data class ControlFlowConfig(
+    val enabled: Boolean = false,
+    val excludes: List<String> = emptyList()
 )
 
 data class NameObfuscationConfig(

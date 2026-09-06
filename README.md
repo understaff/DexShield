@@ -24,6 +24,7 @@ pipeline extensible.
 - ✅ **Config YAML tipada y validada** — nada de directivas crípticas.
 - ✅ **Ofuscación de nombres** de clases, métodos y campos (con reglas `keep`).
 - ✅ **Encriptación de strings** AES-256 con runtime de descifrado autoinyectado.
+- ✅ **Ofuscación de flujo de control** — predicados opacos con ramas junk que complican el análisis estático sin alterar el comportamiento.
 - ✅ **RASP** — inyección de detectores (root, emulador, debugger, hook) con callback configurable o fail-fast.
 - ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
 - ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
@@ -74,6 +75,8 @@ obfuscation:
   strings:
     enabled: true
     algorithm: aes-256
+  controlFlow:
+    enabled: true                # predicados opacos + ramas junk
 
 rasp:
   enabled: true
@@ -135,7 +138,7 @@ Requiere JDK 21.
 |------|-----------|--------|
 | 1 | Ofuscación de nombres + strings, CLI, Gradle plugin | ✅ MVP funcional |
 | 2 | RASP (root/emulator/hook detection), runtime AAR | 🔶 Detectores JVM listos; AAR/nativo pendiente |
-| 3 | Control-flow obfuscation, class/asset encryption, white-box | ⬜ Planeado |
+| 3 | Control-flow obfuscation, class/asset encryption, white-box | 🔶 Control-flow listo; encriptación de clases/assets y white-box pendientes |
 | 4 | Plugin SDK | ⬜ Planeado |
 | 5 | Producción, docs, releases | ⬜ Planeado |
 
