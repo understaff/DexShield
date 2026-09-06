@@ -1,0 +1,133 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Why DexShield — the open, LLM-era app-protection alternative</title>
+<meta name="description" content="The mobile app-shielding market is a $12.6B space led by expensive, closed tools. DexShield fills the gap: open-source, auditable, and measured against LLM-assisted reverse engineering — the threat that actually matters now.">
+<link rel="canonical" href="https://garibayivan.github.io/DexShield/why-dexshield.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="Why DexShield — the open, LLM-era app-protection alternative">
+<meta property="og:description" content="Where DexGuard, Promon, Appdome and the app-shielding market leave gaps — and where an open, LLM-measured framework fits.">
+<meta property="og:url" content="https://garibayivan.github.io/DexShield/why-dexshield.html">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "TechArticle",
+  "headline": "Why DexShield — the open, LLM-era app-protection alternative",
+  "description": "Market-gap analysis of Android app shielding: expensive, closed incumbents vs an open, auditable, LLM-measured framework.",
+  "url": "https://garibayivan.github.io/DexShield/why-dexshield.html",
+  "author": { "@type": "Person", "name": "Ivan Garibay", "url": "https://github.com/garibayivan" },
+  "about": { "@type": "SoftwareApplication", "name": "DexShield", "applicationCategory": "SecurityApplication", "operatingSystem": "Android" }
+}
+</script>
+<style>
+  :root{--bg:#0b1220;--panel:#111a2e;--border:#22304d;--text:#e7ecf5;--muted:#9fb0cc;--accent:#4f8cff;--accent2:#38d39f;--warn:#f0a15a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+  .wrap{max-width:860px;margin:0 auto;padding:0 20px}
+  header{padding:48px 0 8px}
+  .crumb{color:var(--muted);font-size:14px;margin-bottom:10px}
+  h1{font-size:32px;letter-spacing:-.02em;margin:0 0 10px}
+  .lead{color:var(--muted);font-size:19px}
+  section{padding:26px 0;border-top:1px solid var(--border);margin-top:26px}
+  h2{font-size:23px;margin:0 0 12px}
+  h3{font-size:17px;margin:22px 0 8px}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{border:1px solid var(--border);padding:10px 12px;text-align:left;font-size:14px;vertical-align:top}
+  th{background:var(--panel)}
+  .yes{color:var(--accent2)} .no{color:var(--muted)} .warn{color:var(--warn)}
+  ul{padding-left:20px}li{margin:6px 0}
+  code{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:13px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:8px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .card .big{font-size:26px;font-weight:700;letter-spacing:-.02em}
+  .card .lbl{color:var(--muted);font-size:13px;margin-top:4px}
+  .btn{background:var(--accent);color:#fff;padding:11px 20px;border-radius:10px;font-weight:600;display:inline-block;margin-top:8px}
+  .note{color:var(--muted);font-size:13px}
+  footer{padding:36px 0 60px;color:var(--muted);text-align:center;font-size:14px;border-top:1px solid var(--border);margin-top:26px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="crumb"><a href="https://garibayivan.github.io/DexShield/">DexShield</a> · Why DexShield</div>
+  <h1>Why DexShield: the open, LLM-era alternative</h1>
+  <p class="lead">Mobile app shielding is a growing market led by excellent — but expensive and closed — tools. DexShield fills the gap they leave open: free, auditable, and <strong>measured against the one threat that's changing everything: LLM-assisted reverse engineering</strong>. By <a href="https://github.com/garibayivan">Ivan Garibay</a>.</p>
+</header>
+
+<section>
+  <h2>The market</h2>
+  <div class="cards">
+    <div class="card"><div class="big">$3.8B → $12.6B</div><div class="lbl">In-app protection market, 2025 → 2034 (14.2% CAGR)</div></div>
+    <div class="card"><div class="big">~$44k/yr</div><div class="lbl">Reported average DexGuard cost (up to ~$83k)</div></div>
+    <div class="card"><div class="big">900+</div><div class="lbl">Guardsquare enterprise customers — the gold standard</div></div>
+  </div>
+  <p class="note">Leaders: Guardsquare (DexGuard/iXGuard), Appdome, Promon, Zimperium, Digital.ai. All are closed-source and enterprise-quoted. Sources linked at the foot.</p>
+</section>
+
+<section>
+  <h2>The gaps the incumbents leave open</h2>
+  <table>
+    <thead><tr><th>Gap</th><th>The incumbents</th><th>DexShield</th></tr></thead>
+    <tbody>
+      <tr><td><strong>Price &amp; access</strong></td><td>~$44k–83k/yr, "request a quote", no self-serve — out of reach for indies, SMBs and emerging-market fintech</td><td class="yes">Apache 2.0, free, use it today</td></tr>
+      <tr><td><strong>Auditability</strong></td><td>Black boxes. DexGuard is even built on open-source ProGuard, yet ships closed</td><td class="yes">Open, auditable, extensible — you can read what runs in your APK</td></tr>
+      <tr><td><strong>Integration</strong></td><td>DexGuard reported at ~3.5 months; complex outside Unity</td><td class="yes">Runs on the finished APK via a config-driven CLI — no build rewrite</td></tr>
+      <tr><td><strong>LLM-resistance, measured</strong></td><td>None publishes a benchmark for LLM / agentic deobfuscation — the 2026 threat</td><td class="yes">8-sample benchmark + per-build diversification (0% ciphertext transfer)</td></tr>
+      <tr><td><strong>Lock-in &amp; transparency</strong></td><td>Per-app contracts; vendors never publish their own weaknesses</td><td class="yes">No lock-in; found-and-fixed bugs published in the open</td></tr>
+    </tbody>
+  </table>
+</section>
+
+<section>
+  <h2>The one that matters now: the LLM era</h2>
+  <p>Reverse engineering is going agentic. 2026 research (Elastic, Quarkslab, FuzzingLabs, Recon, arXiv) converges on a clear picture: obfuscation isn't "finished" — it <em>multiplies attacker cost</em>, pushes LLM agents off the easy path into wrong conclusions, and the effective anti-LLM countermeasures are cheap and exploit context windows, budget caps and shortcut biases.</p>
+  <p>That is exactly what DexShield is built and <strong>measured</strong> to do, and it's the metric the incumbents don't report:</p>
+  <div class="cards">
+    <div class="card"><div class="big">0.67</div><div class="lbl">LLM recovery resistance (8 domains)</div></div>
+    <div class="card"><div class="big">0.0%</div><div class="lbl">Ciphertext transfer between builds — a decryptor for one build is useless on the next</div></div>
+    <div class="card"><div class="big">0/8</div><div class="lbl">Secrets recoverable from the static image</div></div>
+  </div>
+  <p class="note">See the <a href="benchmarks.html">benchmarks</a>. Here DexShield isn't behind the gold standard — it's ahead of it on the axis that's about to matter most.</p>
+</section>
+
+<section>
+  <h2>Where DexShield does <em>not</em> compete (honestly)</h2>
+  <ul>
+    <li><span class="no">–</span> <strong>Method virtualization</strong> — DexGuard has it; DexShield has control-flow obfuscation, not a VM.</li>
+    <li><span class="no">–</span> <strong>iOS</strong> — covered by iXGuard/others; DexShield is Android-only.</li>
+    <li><span class="no">–</span> <strong>Enterprise wrap</strong> — 24/7 support, SLAs, certifications, no-code onboarding (Appdome) and a 900-customer track record.</li>
+  </ul>
+  <p>If you need those, buy the commercial product — it's genuinely good. DexShield is for everyone the enterprise model prices out, and for teams who want protection they can <em>read, measure and trust</em>.</p>
+</section>
+
+<section>
+  <h2>Who DexShield is for</h2>
+  <p>Independent developers, SMBs, and emerging-market fintech that need real, auditable, LLM-resistant Android protection without a $44k/yr contract or a black box — in a market growing to $12.6B where the leader is expensive and closed, and the metric that's about to matter most is the one you can already prove.</p>
+  <a class="btn" href="https://github.com/garibayivan/DexShield">⭐ DexShield on GitHub</a>
+</section>
+
+<section>
+  <h3>Sources</h3>
+  <ul class="note">
+    <li><a href="https://www.gartner.com/reviews/product/dexguard">DexGuard reviews — Gartner Peer Insights</a></li>
+    <li><a href="https://www.vendr.com/buyer-guides/guardsquare-nv">GuardSquare pricing — Vendr</a></li>
+    <li><a href="https://marketintelo.com/report/in-app-protection-market">In-App Protection market size — MarketIntelo</a></li>
+    <li><a href="https://www.gartner.com/reviews/market/in-app-protection/vendor/guardsquare/alternatives">GuardSquare competitors — Gartner</a></li>
+    <li><a href="https://www.elastic.co/security-labs/llm-reversing-vs-llm-obfuscation">LLM RE vs LLM obfuscation — Elastic Security Labs</a></li>
+    <li><a href="https://blog.quarkslab.com/defeating-ai-assisted-reverse-engineering-or-at-least-trying-to.html">Defeating AI-assisted RE — Quarkslab</a></li>
+    <li><a href="https://fuzzinglabs.com/llm-assisted-android-deobfuscation-benchmark/">Android APK deobfuscation LLM benchmark — FuzzingLabs</a></li>
+  </ul>
+</section>
+
+<footer>
+  DexShield · Apache 2.0 · created by <a href="https://github.com/garibayivan">Ivan Garibay</a> ·
+  <a href="https://garibayivan.github.io/DexShield/">home</a> ·
+  <a href="https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html">vs DexGuard</a> ·
+  <a href="https://garibayivan.github.io/DexShield/benchmarks.html">benchmarks</a>
+</footer>
+</div>
+</body>
+</html>
