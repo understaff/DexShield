@@ -1,0 +1,15 @@
+# Normalización de saltos de línea: LF en el repo, autoconversión en checkout.
+* text=auto eol=lf
+
+# Scripts Windows conservan CRLF.
+*.bat text eol=crlf
+*.cmd text eol=crlf
+
+# Binarios: sin conversión.
+*.jar binary
+*.aar binary
+*.apk binary
+*.so binary
+*.dex binary
+*.keystore binary
+*.jks binary

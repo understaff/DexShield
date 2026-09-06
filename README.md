@@ -1,0 +1,98 @@
+# DexShield
+
+**Framework open-source de protección y ofuscación de código Android.**
+
+DexShield es una reimplementación limpia, modular y documentada de las técnicas
+de protección de herramientas comerciales tipo DexGuard, construida sobre
+[ASM](https://asm.ow2.io/) con configuración YAML legible y una arquitectura de
+pipeline extensible.
+
+> Estado: **MVP (v0.1.0)** — ofuscación de nombres funcional end-to-end.
+> Ver [ROADMAP](#roadmap).
+
+---
+
+## Características (v0.1.0)
+
+- ✅ **Config YAML tipada y validada** — nada de directivas crípticas.
+- ✅ **Ofuscación de nombres** de clases, métodos y campos (con reglas `keep`).
+- ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
+- ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
+- ✅ **CLI** con subcomandos (`protect`, `analyze`, `validate`).
+- ✅ **Preserva recursos** (assets, META-INF) sin tocarlos.
+- ✅ **Tests unitarios y de integración** end-to-end.
+
+## Arquitectura
+
+```
+core/         Config parser, ClassPool, Visitor framework, Pipeline, I/O
+transforms/   Transformaciones (NameObfuscator, ...) + fachada DexShield
+rasp/         Runtime protection (roadmap fase 2)
+crypto/       Criptografía / white-box (roadmap fase 3)
+cli/          Herramienta de línea de comandos
+gradle-plugin/ Integración con Gradle
+tools/        ReTrace, analyzer
+```
+
+Cada transformación es un `Transform` que el `Pipeline` ejecuta en orden,
+mutando un `ClassPool` compartido. El diseño está documentado en
+[`../proyecto/01-ARQUITECTURA_PROYECTO.md`](../proyecto/01-ARQUITECTURA_PROYECTO.md).
+
+## Uso rápido
+
+### CLI
+
+```bash
+dexshield protect --config dexshield.yml --input app.jar --output app-protected.jar
+```
+
+### Configuración (`dexshield.yml`)
+
+```yaml
+project:
+  name: myapp
+  version: 1.0.0
+
+obfuscation:
+  enabled: true
+  level: aggressive
+  names:
+    classes: true
+    methods: true
+    fields: true
+    keep:
+      - "com.myapp.api.**"
+```
+
+### API programática (Kotlin)
+
+```kotlin
+DexShield.fromConfig(File("dexshield.yml"))
+    .protect(File("app.jar"), File("app-protected.jar"))
+```
+
+## Compilar
+
+Requiere JDK 21.
+
+```bash
+./gradlew build
+```
+
+> Nota: en entornos con proxy corporativo (MITM TLS), `gradle.properties` ya
+> incluye `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT` para confiar en el
+> almacén de certificados de Windows.
+
+## Roadmap
+
+| Fase | Contenido | Estado |
+|------|-----------|--------|
+| 1 | Ofuscación de nombres + strings, CLI, Gradle plugin | 🔶 En progreso |
+| 2 | RASP (root/emulator/hook detection), runtime AAR | ⬜ Planeado |
+| 3 | Control-flow obfuscation, class/asset encryption, white-box | ⬜ Planeado |
+| 4 | Plugin SDK | ⬜ Planeado |
+| 5 | Producción, docs, releases | ⬜ Planeado |
+
+## Licencia
+
+Apache License 2.0 — ver [LICENSE](LICENSE).

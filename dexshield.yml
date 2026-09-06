@@ -1,0 +1,43 @@
+# Configuración de ejemplo de DexShield.
+# Ver README.md para la referencia completa.
+
+project:
+  name: sample-app
+  version: 1.0.0
+
+obfuscation:
+  enabled: true
+  level: aggressive          # light | medium | aggressive
+  names:
+    classes: true
+    methods: true
+    fields: true
+    locals: false
+    keep:
+      # No renombrar la API pública ni los modelos serializados.
+      - "com.myapp.api.**"
+      - "com.myapp.model.**"
+  strings:
+    enabled: false           # (fase 1, próximo)
+    algorithm: aes-256
+
+# --- Secciones de fases futuras (aún no implementadas) ---
+encryption:
+  assets:
+    enabled: false
+    pattern: "assets/**"
+  natives:
+    enabled: false
+
+rasp:
+  enabled: false
+  detectors:
+    root:
+      enabled: false
+    emulator:
+      enabled: false
+
+debug:
+  verbose: false
+  profile: false
+  dryRun: false
