@@ -27,6 +27,7 @@ pipeline extensible.
 - ✅ **Ofuscación de flujo de control** — predicados opacos con ramas junk que complican el análisis estático sin alterar el comportamiento.
 - ✅ **Encriptación de assets** — recursos cifrados (AES-256) con `getResourceAsStream` reescrito para descifrar de forma transparente en runtime.
 - ✅ **Encriptación de clases** (opt-in) — bytecode cifrado a recurso `.dxenc` + `EncryptedClassLoader` que descifra en runtime.
+- ✅ **White-box AES-128** — cifrado por T-boxes que embeben la clave (módulo `crypto`), verificado contra el AES estándar y el vector FIPS-197.
 - ✅ **RASP** — inyección de detectores (root, emulador, debugger, hook) con callback configurable o fail-fast.
 - ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
 - ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
@@ -149,7 +150,7 @@ Requiere JDK 21.
 |------|-----------|--------|
 | 1 | Ofuscación de nombres + strings, CLI, Gradle plugin | ✅ MVP funcional |
 | 2 | RASP (root/emulator/hook detection), runtime AAR | 🔶 Detectores JVM listos; AAR/nativo pendiente |
-| 3 | Control-flow obfuscation, class/asset encryption, white-box | 🔶 Control-flow, cifrado de assets y de clases listos; white-box pendiente |
+| 3 | Control-flow obfuscation, class/asset encryption, white-box | ✅ Control-flow, cifrado de assets/clases y white-box AES listos |
 | 4 | Plugin SDK | ⬜ Planeado |
 | 5 | Producción, docs, releases | ⬜ Planeado |
 
