@@ -28,6 +28,7 @@ pipeline extensible.
 - ✅ **Encriptación de assets** — recursos cifrados (AES-256) con `getResourceAsStream` reescrito para descifrar de forma transparente en runtime.
 - ✅ **Encriptación de clases** (opt-in) — bytecode cifrado a recurso `.dxenc` + `EncryptedClassLoader` que descifra en runtime.
 - ✅ **White-box AES-128** — cifrado por T-boxes que embeben la clave (módulo `crypto`), verificado contra el AES estándar y el vector FIPS-197.
+- ✅ **Integración con AGP** — plugin `com.dexshield.android` que protege las clases en el pipeline de variantes de Android, entre la compilación y R8/D8.
 - ✅ **RASP** — inyección de detectores (root, emulador, debugger, hook) con callback configurable o fail-fast.
 - ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
 - ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
@@ -112,6 +113,31 @@ tasks.named("dexshieldProtect") { dependsOn("jar") }
 Luego: `./gradlew dexshieldProtect`. Hay un ejemplo ejecutable en
 [`examples/sample-app`](examples/sample-app) (usa `includeBuild` para tomar el
 plugin sin publicarlo).
+
+### Plugin de Android (AGP)
+
+Para un módulo `com.android.application`, el plugin `com.dexshield.android` se
+engancha a la Artifacts API de AGP y protege las clases de cada variante **entre
+la compilación y R8/D8**:
+
+```kotlin
+plugins {
+    id("com.android.application")
+    id("com.dexshield.android")
+}
+
+dexshield {
+    configFile.set(file("dexshield.yml"))
+}
+```
+
+Como R8 ya hace el renombrado en el build de Android, en este modo conviene
+**desactivar la ofuscación de nombres** en `dexshield.yml` (y el cifrado de
+clases) y dejar cifrado de strings + control-flow. La protección corre
+automáticamente en cada `assemble<Variante>`.
+
+> Nota: la integración compila y typechecka contra AGP 8.5.2; la validación
+> end-to-end contra un build Android real con R8 es un paso pendiente.
 
 ### API programática (Kotlin)
 
