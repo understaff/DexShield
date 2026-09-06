@@ -1,0 +1,5 @@
+com.example.app.LicenseValidator -> com.example.app.a
+com.example.app.a#computeExpectedKey(Ljava/lang/String;)Ljava/lang/String; -> a
+com.example.app.a.SECRET_SALT:Ljava/lang/String; -> b
+com.example.app.a.deviceId:Ljava/lang/String; -> c
+com.example.app.a#isPremiumUnlocked(Ljava/lang/String;)Z -> a

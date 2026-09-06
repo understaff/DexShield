@@ -1,0 +1,46 @@
+.class com.example.app.LicenseValidator
+  .super java.lang.Object
+  .field SECRET_SALT:Ljava/lang/String;
+  .field deviceId:Ljava/lang/String;
+  .method <init>(Ljava/lang/String;)V
+    invoke-direct java.lang.Object-><init>()V
+    iput-object com.example.app.LicenseValidator->deviceId:Ljava/lang/String;
+    return-void
+  .end method
+  .method computeExpectedKey(Ljava/lang/String;)Ljava/lang/String;
+    nop
+    const/4
+    const/4
+    invoke-virtual java.lang.String->length()I
+    move-result
+    if-ge
+    mul-int/lit8
+    invoke-virtual java.lang.String->charAt(I)C
+    move-result
+    add-int/2addr
+    add-int/lit8
+    goto
+    new-instance java.lang.StringBuilder
+    invoke-direct java.lang.StringBuilder-><init>()V
+    const-string "s3cr3t-salt-9F2A"
+    invoke-virtual java.lang.StringBuilder->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    move-result-object
+    invoke-static java.lang.Integer->toHexString(I)Ljava/lang/String;
+    move-result-object
+    invoke-virtual java.lang.StringBuilder->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    move-result-object
+    invoke-virtual java.lang.StringBuilder->toString()Ljava/lang/String;
+    move-result-object
+    return-object
+  .end method
+  .method isPremiumUnlocked(Ljava/lang/String;)Z
+    iget-object com.example.app.LicenseValidator->deviceId:Ljava/lang/String;
+    invoke-direct com.example.app.LicenseValidator->computeExpectedKey(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object
+    invoke-virtual java.lang.String->equals(Ljava/lang/Object;)Z
+    move-result
+    return
+  .end method
+.end class
+
+

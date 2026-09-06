@@ -315,6 +315,30 @@ class ProtectApkCommand : CliktCommand(
     }
 }
 
+/** `dexshield disasm -i app.apk` — desensambla el/los DEX (para análisis/benchmark). */
+class DisasmCommand : CliktCommand(
+    name = "disasm",
+    help = "Desensambla el/los classes*.dex de un APK/dex a texto legible"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+
+    override fun run() {
+        val name = input.name.lowercase()
+        val dexes: List<ByteArray> = if (name.endsWith(".dex")) {
+            listOf(input.readBytes())
+        } else {
+            java.util.zip.ZipFile(input).use { zip ->
+                zip.entries().asSequence()
+                    .filter { !it.isDirectory && it.name.matches(Regex("""classes\d*\.dex""")) }
+                    .sortedBy { it.name }
+                    .map { e -> zip.getInputStream(e).use { it.readBytes() } }
+                    .toList()
+            }
+        }
+        dexes.forEach { echo(com.dexshield.dex.DexDisassembler.disassemble(it)) }
+    }
+}
+
 /** `dexshield validate --config c.yml` — valida la configuración. */
 class ValidateCommand : CliktCommand(
     name = "validate",
@@ -333,7 +357,7 @@ fun main(args: Array<String>) {
         .subcommands(
             ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),
             StripDebugCommand(), EncryptStringsCommand(), RenameClassesCommand(),
-            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), ValidateCommand()
+            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), DisasmCommand(), ValidateCommand()
         )
         .main(args)
 }

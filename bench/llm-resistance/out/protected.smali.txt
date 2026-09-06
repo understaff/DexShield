@@ -1,0 +1,86 @@
+.class com.example.app.a
+  .super java.lang.Object
+  .field b:Ljava/lang/String;
+  .field c:Ljava/lang/String;
+  .method <init>(Ljava/lang/String;)V
+    invoke-direct java.lang.Object-><init>()V
+    iput-object com.example.app.a->c:Ljava/lang/String;
+    return-void
+  .end method
+  .method a(Ljava/lang/String;)Ljava/lang/String;
+    nop
+    const/4
+    const/4
+    invoke-virtual java.lang.String->length()I
+    move-result
+    if-ge
+    mul-int/lit8
+    invoke-virtual java.lang.String->charAt(I)C
+    move-result
+    add-int/2addr
+    add-int/lit8
+    goto
+    new-instance java.lang.StringBuilder
+    invoke-direct java.lang.StringBuilder-><init>()V
+    const-string/jumbo "KbaJ0bQsZF+h1ua8lLrxLv7FdknEdDErVpFlnslwU4c="
+    invoke-static dexrt.S->d(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object
+    invoke-virtual java.lang.StringBuilder->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    move-result-object
+    invoke-static java.lang.Integer->toHexString(I)Ljava/lang/String;
+    move-result-object
+    invoke-virtual java.lang.StringBuilder->append(Ljava/lang/String;)Ljava/lang/StringBuilder;
+    move-result-object
+    invoke-virtual java.lang.StringBuilder->toString()Ljava/lang/String;
+    move-result-object
+    return-object
+  .end method
+  .method a(Ljava/lang/String;)Z
+    iget-object com.example.app.a->c:Ljava/lang/String;
+    invoke-direct com.example.app.a->a(Ljava/lang/String;)Ljava/lang/String;
+    move-result-object
+    invoke-virtual java.lang.String->equals(Ljava/lang/Object;)Z
+    move-result
+    return
+  .end method
+.end class
+
+.class dexrt.S
+  .super java.lang.Object
+  .field K:[B
+  .method <clinit>()V
+    const/16
+    new-array B[]
+    fill-array-data
+    sput-object dexrt.S->K:[B
+    return-void
+    array-payload
+  .end method
+  .method <init>()V
+    invoke-direct java.lang.Object-><init>()V
+    return-void
+  .end method
+  .method d(Ljava/lang/String;)Ljava/lang/String;
+    const/4
+    invoke-static android.util.Base64->decode(Ljava/lang/String;I)[B
+    move-result-object
+    const-string "AES/ECB/PKCS5Padding"
+    invoke-static javax.crypto.Cipher->getInstance(Ljava/lang/String;)Ljavax/crypto/Cipher;
+    move-result-object
+    new-instance javax.crypto.spec.SecretKeySpec
+    sget-object dexrt.S->K:[B
+    const-string "AES"
+    invoke-direct javax.crypto.spec.SecretKeySpec-><init>([BLjava/lang/String;)V
+    invoke-virtual javax.crypto.Cipher->init(ILjava/security/Key;)V
+    new-instance java.lang.String
+    invoke-virtual javax.crypto.Cipher->doFinal([B)[B
+    move-result-object
+    const-string "UTF-8"
+    invoke-direct java.lang.String-><init>([BLjava/lang/String;)V
+    return-object
+    move-exception
+    return-object
+  .end method
+.end class
+
+
