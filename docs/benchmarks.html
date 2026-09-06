@@ -134,6 +134,18 @@
 
   <p class="note">The low-level algorithm shape (a ×31 rolling hash / XOR + a hidden constant + hex compare) survives — static protection does not hide control-flow arithmetic. What is destroyed is <em>meaning</em>: intent labels like <code>LicenseValidator</code>, <code>isPremiumUnlocked</code>, <code>SECRET_SALT</code> are unrecoverable (0/32), and the secret itself is no longer anywhere in the file. Combined with <strong>per-build diversification</strong> (the mapping differs on every build), an LLM-derived deobfuscation of one build does not transfer to the next.</p>
   <p class="note">Recovery scoring (T1/T2) is single-rater; the secret/label columns above are fully reproducible and rater-free. See <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS-CORPUS.md">RESULTS-CORPUS.md</a> for the 8-sample run and <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS.md">RESULTS.md</a> for the original pilot.</p>
+
+  <h3>Diversification — one build's deobfuscation doesn't transfer</h3>
+  <p>The same corpus, protected twice with different seeds, then measured for reuse ([<a href="https://github.com/garibayivan/DexShield/blob/main/bench/diversification/RESULTS.md">bench/diversification</a>]):</p>
+  <table>
+    <thead><tr><th>What an attacker reuses from build&nbsp;1 against build&nbsp;2</th><th class="num">Transfer</th><th class="num">Ideal</th></tr></thead>
+    <tbody>
+      <tr><td>Obfuscated <strong>names</strong> (same symbol → same name)</td><td class="num yes">1.2%</td><td class="num">0%</td></tr>
+      <tr><td>String <strong>ciphertexts</strong> (same key)</td><td class="num yes">0.0%</td><td class="num">0%</td></tr>
+      <tr><td>Decrypt <strong>runtime</strong> name/location</td><td class="num yes">differs</td><td class="num">differs</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Fully deobfuscating one build yields almost nothing against the next: 98.8% of names don't line up, <strong>not a single ciphertext matches</strong> (the AES string key is derived per build), and the decrypt runtime has moved — there is no fixed <code>dexrt.S-&gt;d</code> anchor to hook across apps. Measured, not asserted.</p>
 </section>
 
 <section>
