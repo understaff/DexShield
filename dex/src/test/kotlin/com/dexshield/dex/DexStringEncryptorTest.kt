@@ -35,7 +35,7 @@ class DexStringEncryptorTest : StringSpec({
         constStrings(fixture()).any { it.contains("secreto-DEX-fixture") }.shouldBeTrue()
     }
 
-    "encrypt reemplaza el plaintext por cifrado e inyecta el runtime dexrt.S" {
+    "encrypt reemplaza el plaintext por cifrado e inyecta el runtime (nombre diversificado)" {
         val result = DexStringEncryptor.encrypt(fixture())
         result.encrypted shouldBeGreaterThan 0
 
@@ -46,9 +46,17 @@ class DexStringEncryptorTest : StringSpec({
         // El cifrado correspondiente sí está presente y descifra al original.
         outStrings shouldContainCipherThatDecrypts "Hola, "
 
-        // La clase runtime quedó inyectada.
         val dex = DexBackedDexFile(Opcodes.getDefault(), result.dexBytes)
-        dex.classes.any { it.type == "Ldexrt/S;" }.shouldBeTrue()
+        // El runtime ya NO usa la firma fija dexrt.S: se diversifica por build.
+        dex.classes.any { it.type == "Ldexrt/S;" }.shouldBeFalse()
+        // Pero el descifrador (una clase con un método estático (String)->String) sí está.
+        dex.classes.any { c ->
+            c.methods.any { m ->
+                m.returnType == "Ljava/lang/String;" &&
+                    m.parameterTypes.toList() == listOf("Ljava/lang/String;") &&
+                    (m.accessFlags and org.jf.dexlib2.AccessFlags.STATIC.value) != 0
+            }
+        }.shouldBeTrue()
         // Y las clases originales siguen ahí.
         dex.classes.any { it.type == "Lcom/example/demo/Greeter;" }.shouldBeTrue()
     }

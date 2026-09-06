@@ -23,6 +23,10 @@ import org.jf.dexlib2.immutable.ImmutableMethod
 import org.jf.dexlib2.immutable.reference.ImmutableFieldReference
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
+import org.jf.dexlib2.rewriter.DexRewriter
+import org.jf.dexlib2.rewriter.Rewriter
+import org.jf.dexlib2.rewriter.RewriterModule
+import org.jf.dexlib2.rewriter.Rewriters
 import org.jf.dexlib2.writer.io.MemoryDataStore
 import org.jf.dexlib2.writer.pool.DexPool
 import java.util.Base64
@@ -84,9 +88,26 @@ object DexStringEncryptor {
     /** Resultado de la encriptación DEX. */
     data class Result(val dexBytes: ByteArray, val encrypted: Int, val skipped: Int)
 
-    private val decryptRef = ImmutableMethodReference(
-        RUNTIME_TYPE, RUNTIME_METHOD, listOf(STRING_DESC), STRING_DESC
-    )
+    /**
+     * Deriva un nombre de clase/método para el runtime, único por build (a
+     * partir de [aesKey], que ya depende del seed). Elimina la firma fija
+     * `Ldexrt/S;->d` que, siendo idéntica en todas las apps, es un punto único
+     * para localizar y *hookear* (Frida) el descifrador. Devuelve
+     * `(typeDescriptor, methodName)`, p.ej. `("Lo/qzabff;", "a")`.
+     */
+    private fun deriveRuntimeNames(aesKey: ByteArray): Pair<String, String> {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        md.update(aesKey); md.update("runtime-name".toByteArray(Charsets.US_ASCII))
+        val h = md.digest()
+        val al = "abcdefghijklmnopqrstuvwxyz"
+        fun ch(i: Int) = al[(h[i].toInt() and 0xFF) % al.length]
+        val pkg = StringBuilder("L")
+        pkg.append(ch(0)).append('/')
+        repeat(6) { pkg.append(ch(it + 1)) }
+        pkg.append(';')
+        val method = "${ch(7)}${ch(8)}"
+        return pkg.toString() to method
+    }
 
     /**
      * Encripta las cadenas del [input]. Si [onlyMethods] no es nulo, solo
@@ -103,6 +124,12 @@ object DexStringEncryptor {
         val opcodes = if (apiLevel != null) Opcodes.forApi(apiLevel) else Opcodes.getDefault()
         val dex = DexBackedDexFile(opcodes, input)
 
+        // Nombre del runtime, diversificado por build; referencia de descifrado.
+        val (runtimeType, runtimeMethod) = deriveRuntimeNames(aesKey)
+        val decryptRef = ImmutableMethodReference(
+            runtimeType, runtimeMethod, listOf(STRING_DESC), STRING_DESC
+        )
+
         var encrypted = 0
         var skipped = 0
 
@@ -118,7 +145,7 @@ object DexStringEncryptor {
                     continue
                 }
                 val mutable = MutableMethodImplementation(impl)
-                val (enc, skip) = rewriteMethod(mutable, aesKey)
+                val (enc, skip) = rewriteMethod(mutable, aesKey, decryptRef)
                 encrypted += enc
                 skipped += skip
                 newMethods.add(
@@ -150,7 +177,7 @@ object DexStringEncryptor {
                 }
             }
             if (staticStrings.isNotEmpty()) {
-                mergeStaticStringInit(cls.type, newMethods, staticStrings, aesKey)
+                mergeStaticStringInit(cls.type, newMethods, staticStrings, aesKey, decryptRef)
                 encrypted += staticStrings.size
             }
 
@@ -162,10 +189,10 @@ object DexStringEncryptor {
             )
         }
 
-        // Inyecta el runtime de descifrado (dexrt.S) si aún no está, horneando
-        // la clave de este build (parcheada en el DEX del runtime).
-        if (outClasses.none { it.type == RUNTIME_TYPE }) {
-            outClasses.add(loadRuntimeClass(opcodes, aesKey))
+        // Inyecta el runtime de descifrado si aún no está, con nombre
+        // diversificado por build y la clave de este build horneada.
+        if (outClasses.none { it.type == runtimeType }) {
+            outClasses.add(loadRuntimeClass(opcodes, aesKey, runtimeType, runtimeMethod))
         }
 
         val store = MemoryDataStore()
@@ -178,7 +205,11 @@ object DexStringEncryptor {
      * Procesa de atrás hacia adelante para que las inserciones no invaliden los
      * índices pendientes.
      */
-    private fun rewriteMethod(m: MutableMethodImplementation, aesKey: ByteArray): Pair<Int, Int> {
+    private fun rewriteMethod(
+        m: MutableMethodImplementation,
+        aesKey: ByteArray,
+        decryptRef: ImmutableMethodReference
+    ): Pair<Int, Int> {
         var enc = 0
         var skip = 0
         // Índices de const-string a reescribir (snapshot).
@@ -217,7 +248,8 @@ object DexStringEncryptor {
         classType: String,
         methods: MutableList<ImmutableMethod>,
         staticStrings: List<Pair<String, String>>,
-        aesKey: ByteArray
+        aesKey: ByteArray,
+        decryptRef: ImmutableMethodReference
     ) {
         val existingIdx = methods.indexOfFirst { it.name == "<clinit>" }
         val base: MutableMethodImplementation =
@@ -264,7 +296,12 @@ object DexStringEncryptor {
      * in situ antes de parsear (mismo tamaño ⇒ offsets estables; dexlib2 no
      * valida el checksum al leer, y `DexPool` recalcula todo al reescribir).
      */
-    private fun loadRuntimeClass(opcodes: Opcodes, aesKey: ByteArray = DEFAULT_KEY): ClassDef {
+    private fun loadRuntimeClass(
+        opcodes: Opcodes,
+        aesKey: ByteArray = DEFAULT_KEY,
+        runtimeType: String = RUNTIME_TYPE,
+        runtimeMethod: String = RUNTIME_METHOD
+    ): ClassDef {
         val bytes = javaClass.getResourceAsStream("/stringrt.dex")
             ?.use { it.readBytes() }
             ?: error("No se encontró el runtime DEX embebido /stringrt.dex")
@@ -273,9 +310,25 @@ object DexStringEncryptor {
             require(at >= 0) { "No se localizó la clave por defecto en stringrt.dex para parchear" }
             System.arraycopy(aesKey, 0, bytes, at, aesKey.size)
         }
-        val rt = DexBackedDexFile(opcodes, bytes)
-        val cls = rt.classes.firstOrNull { it.type == RUNTIME_TYPE }
-            ?: error("El runtime DEX no contiene $RUNTIME_TYPE")
+        var rt: org.jf.dexlib2.iface.DexFile = DexBackedDexFile(opcodes, bytes)
+        // Renombra la clase/método del runtime (dexrt.S->d) por los nombres
+        // diversificados de este build, reescribiendo todas las referencias
+        // internas (K, invoke) de forma consistente.
+        if (runtimeType != RUNTIME_TYPE || runtimeMethod != RUNTIME_METHOD) {
+            val rewriter = DexRewriter(object : RewriterModule() {
+                override fun getTypeRewriter(rewriters: Rewriters): Rewriter<String> =
+                    Rewriter { t -> if (t == RUNTIME_TYPE) runtimeType else t }
+                override fun getMethodReferenceRewriter(rewriters: Rewriters):
+                    Rewriter<org.jf.dexlib2.iface.reference.MethodReference> = Rewriter { m ->
+                    if (m.definingClass == RUNTIME_TYPE && m.name == RUNTIME_METHOD)
+                        ImmutableMethodReference(runtimeType, runtimeMethod, m.parameterTypes, m.returnType)
+                    else org.jf.dexlib2.immutable.reference.ImmutableMethodReference.of(m)
+                }
+            })
+            rt = rewriter.dexFileRewriter.rewrite(rt)
+        }
+        val cls = rt.classes.firstOrNull { it.type == runtimeType }
+            ?: error("El runtime DEX no contiene $runtimeType")
         return ImmutableClassDef.of(cls)
     }
 
