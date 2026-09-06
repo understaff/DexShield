@@ -4,68 +4,154 @@
 [![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-purple.svg)](https://kotlinlang.org)
 
-**Framework open-source de protección y ofuscación de código Android.**
-🌐 **Sitio web:** https://garibayivan.github.io/DexShield/
+**Open-source Android code obfuscation and app-protection framework.**
+🌐 **Website:** https://garibayivan.github.io/DexShield/
 
-> _Open-source Android code obfuscation and app protection framework — a clean-room, DexGuard-style alternative built on ASM. Name obfuscation, AES-256 string encryption, RASP, ReTrace mapping, CLI and Gradle plugin. Created by **Ivan Garibay**._
+> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
 
-DexShield es una reimplementación limpia, modular y documentada de las técnicas
-de protección de herramientas comerciales tipo DexGuard, construida sobre
-[ASM](https://asm.ow2.io/) con configuración YAML legible y una arquitectura de
-pipeline extensible.
+DexShield is a clean, modular, documented reimplementation of the protection
+techniques found in commercial tools like DexGuard, with a readable YAML config
+and an extensible pipeline. It operates on **two levels**: the JVM bytecode
+pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
+`classes*.dex`, `AndroidManifest.xml` and `resources.arsc` of a built APK
+(post-D8/R8), plus a native `.so` RASP.
 
-> Estado: **MVP (v0.1.0)** — ofuscación de nombres funcional end-to-end.
-> Ver [ROADMAP](#roadmap).
+> Every DEX-backend transformation in this README has been verified **running on
+> real hardware** — installed and executed on a **PAX P630** and a **Verifone
+> M450** POS terminal, not just in unit tests.
 
 ---
 
-## Características (v0.1.0)
+## Features
 
-- ✅ **Config YAML tipada y validada** — nada de directivas crípticas.
-- ✅ **Ofuscación de nombres** de clases, métodos y campos (con reglas `keep`).
-- ✅ **Encriptación de strings** AES-256 con runtime de descifrado autoinyectado.
-- ✅ **Ofuscación de flujo de control** — predicados opacos con ramas junk que complican el análisis estático sin alterar el comportamiento.
-- ✅ **Encriptación de assets** — recursos cifrados (AES-256) con `getResourceAsStream` reescrito para descifrar de forma transparente en runtime.
-- ✅ **Encriptación de clases** (opt-in) — bytecode cifrado a recurso `.dxenc` + `EncryptedClassLoader` que descifra en runtime.
-- ✅ **White-box AES-128** — cifrado por T-boxes que embeben la clave (módulo `crypto`), verificado contra el AES estándar y el vector FIPS-197.
-- ✅ **Integración con AGP** — plugin `com.dexshield.android` que protege las clases en el pipeline de variantes de Android, entre la compilación y R8/D8.
-- ✅ **RASP** — inyección de detectores (root, emulador, debugger, hook) con callback configurable o fail-fast.
-- ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
-- ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
-- ✅ **CLI** con subcomandos (`protect`, `analyze`, `validate`).
-- ✅ **Preserva recursos** (assets, META-INF) sin tocarlos.
-- ✅ **Tests unitarios y de integración** end-to-end (incluida ejecución real del bytecode protegido).
+### Name obfuscation (complete)
 
-## Arquitectura
+- ✅ **Classes** — renamed at DEX level, remapping the entire reference graph
+  (superclasses, interfaces, field types, method signatures, and all in-body
+  references: `new-instance`, `invoke`, `check-cast`, `const-class`, …). The
+  original package is **preserved** (moving classes across packages would break
+  package-private access → `IllegalAccessError`).
+- ✅ **Methods & fields** (`private`/`static`) — the non-polymorphic subset,
+  whose references always name the exact declaring class, so remapping is safe.
+  `main`, `<init>`, `<clinit>` and `native` methods are kept.
+- ✅ **Virtual methods** — renamed consistently across the whole override chain,
+  only for hierarchies that are entirely internal to the DEX (with
+  `java.lang.Object` as the only allowed library boundary). Framework overrides
+  (`onCreate`, `run`, `toString`, …) are never touched.
+- ✅ **Manifest components** — Activities/Services/Receivers/Providers renamed in
+  the DEX **and** in the binary `AndroidManifest.xml`, coordinated (relative
+  `.Name` values resolved against the `package`).
+- ✅ **Resource names** (`resources.arsc`) — entry names (`app_name` → `a`, …)
+  shortened while **resource IDs stay intact**, so code and compiled XML keep
+  resolving.
+- ✅ **Reflection/JNI-aware keep** *(on by default)* — scans the DEX and
+  automatically preserves classes referenced by name (`Class.forName("…")`,
+  `native` methods) **and** member names referenced by name
+  (`getMethod("…")`/`getField("…")`), so aggressive obfuscation doesn't break
+  real apps.
+- ✅ **`mapping.txt`** — ReTrace-compatible, for de-obfuscating stack traces.
+
+### Encryption & anti-analysis
+
+- ✅ **String encryption (DEX level)** — `const-string` literals in the *final*
+  DEX are replaced with ciphertext and an auto-injected `dexrt.S` decrypt runtime
+  (AES-256). Covers code that already ships as Dalvik (merged libraries), not
+  just your pre-D8 bytecode.
+- ✅ **String encryption (JVM level)** — AES-256 for `LDC` literals and the
+  literal fragments inside `"a" + x + "b"` string concatenations (which javac
+  compiles to `invokedynamic StringConcatFactory`), rewritten to `StringBuilder`.
+- ✅ **Strip debug info** — removes line numbers, local-variable names and
+  source-file from the final DEX.
+- ✅ **Control-flow obfuscation** — opaque predicates with junk branches that
+  complicate static analysis without changing behavior.
+- ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
+  decrypt transparently at runtime.
+- ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +
+  an `EncryptedClassLoader` that decrypts at runtime.
+- ✅ **White-box AES-128** — T-box cipher that embeds the key (`crypto` module),
+  verified against standard AES and the FIPS-197 vector.
+
+### RASP (runtime application self-protection)
+
+- ✅ **Java detectors** — injected root / emulator / debugger / hook / **tamper**
+  (anti-repackaging via signature check) detection, with a configurable callback
+  or fail-fast.
+- ✅ **Native RASP (`.so`)** — detectors written in C++ (much harder to hook or
+  patch than the Java layer), exposed over JNI as `NativeRasp`:
+  - **anti-debug** — `TracerPid` in `/proc/self/status`.
+  - **anti-Frida** — scan of `/proc/self/maps` (`frida`, `gum-js-loop`,
+    `linjector`, …) + probe of the default `frida-server` port 27042.
+  - **native signature verification** — reads the signing certificate directly
+    from the APK's **v2 signing block** in C++ (no hookable Android API), hashes
+    it (built-in SHA-256) and compares to a value baked into the `.so`.
+    **Un-hookable anti-tamper**: on a real device, a correctly signed APK runs;
+    the same APK re-signed with another key aborts with `FLAG_TAMPER`.
+  - Built with the NDK/CMake for `arm64-v8a` + `armeabi-v7a`.
+
+### Tooling
+
+- ✅ **Config-driven CLI** — a single `dexshield.yml` + `protect-apk` drives the
+  whole pipeline. Subcommands: `protect`, `analyze`, `analyze-apk`,
+  `protect-apk`, `strip-debug`, `encrypt-strings`, `rename-classes`,
+  `rename-members`, `rename-virtual`, `validate`.
+- ✅ **Gradle plugin** — `com.dexshield` (JAR pipeline) and `com.dexshield.android`
+  (AGP variant hook, between compilation and R8/D8).
+- ✅ **Self-contained DEX parser** — dependency-free `.dex` reader for
+  `analyze-apk` (class/method/string inventory + obfuscation heuristic).
+- ✅ **Extensible pipeline** — add a transformation by implementing an interface.
+- ✅ **Unit & integration tests** — including real execution of the protected
+  bytecode.
+
+---
+
+## Architecture
 
 ```
-core/         Config parser, ClassPool, Visitor framework, Pipeline, I/O
-transforms/   Transformaciones (NameObfuscator, ...) + fachada DexShield
-rasp/         Runtime protection (roadmap fase 2)
-crypto/       Criptografía / white-box (roadmap fase 3)
-cli/          Herramienta de línea de comandos
-gradle-plugin/ Integración con Gradle
-tools/        ReTrace, analyzer
+core/          Config parser, ClassPool, Visitor framework, Pipeline, I/O
+transforms/    Transformations (NameObfuscator, StringEncryptor, RASP, …) + DexShield facade
+rasp/          Runtime protection (Java detectors) + injected RASP
+rasp-native/   Native C++/JNI RASP (.so): anti-debug, anti-Frida, signature verification
+crypto/        Cryptography / white-box AES
+dex/           DEX backend: self-contained parser + analysis + dexlib2 mutation of the final APK
+cli/           Command-line tool
+gradle-plugin/ Gradle integration (JAR + AGP plugins)
+tools/         ReTrace, analyzer
 ```
 
-Cada transformación es un `Transform` que el `Pipeline` ejecuta en orden,
-mutando un `ClassPool` compartido. El diseño está documentado en
-[`../proyecto/01-ARQUITECTURA_PROYECTO.md`](../proyecto/01-ARQUITECTURA_PROYECTO.md).
+The DEX backend applies its transformations in one pass per `classes*.dex`, in
+order: **rename-classes → rename-members → rename-virtual → encrypt-strings →
+strip-debug**, followed by post-passes for the manifest, `resources.arsc` and the
+native `.so`. The output APK is **unsigned** — DexShield does not handle
+keystores by design; re-sign with `zipalign` + `apksigner`.
 
-## Uso rápido
+---
 
-### CLI
+## Quick start
+
+### Protect a built APK (DEX backend)
 
 ```bash
-dexshield protect --config dexshield.yml --input app.jar --output app-protected.jar
+# Everything driven by one config file:
+dexshield protect-apk --input app.apk --output app-protected.apk --config dexshield.yml --mapping mapping.txt
+
+# Then re-sign with your own key:
+zipalign -p -f 4 app-protected.apk aligned.apk
+apksigner sign --ks release.jks aligned.apk
 ```
 
-### Configuración (`dexshield.yml`)
+Individual transforms are also available as subcommands, e.g.:
+
+```bash
+dexshield rename-classes  -i app.apk -o out.apk -m mapping.txt
+dexshield encrypt-strings -i app.apk -o out.apk
+dexshield analyze-apk     -i app.apk        # inventory + obfuscation heuristic
+```
+
+### Configuration (`dexshield.yml`)
 
 ```yaml
 project:
   name: myapp
-  version: 1.0.0
 
 obfuscation:
   enabled: true
@@ -74,27 +160,39 @@ obfuscation:
     classes: true
     methods: true
     fields: true
+    components: false        # rename Activities/Services + update the manifest
+    reflectionAware: true    # auto-keep classes/members used via Class.forName / JNI (recommended)
     keep:
       - "com.myapp.api.**"
   strings:
     enabled: true
-    algorithm: aes-256
-  controlFlow:
-    enabled: true                # predicados opacos + ramas junk
-
-encryption:
-  assets:
-    enabled: true
-    pattern: "assets/**"         # recursos a cifrar (AES-256)
+  resources:
+    enabled: false           # obfuscate resources.arsc names (IDs kept intact)
+    keep:
+      - "app_name"           # e.g. names accessed via getIdentifier
 
 rasp:
-  enabled: true
-  detectors:
-    root: { enabled: true }
-    debug: { enabled: true }
-  callback:                      # opcional; sin él, fail-fast (aborta)
-    class: com.myapp.SecurityCallback
-    method: onThreatDetected     # firma estática (int)void
+  # SHA-256 (hex, no ':') of the expected signing certificate, from
+  #   keytool -list -v -keystore release.jks
+  signatureSha256: ""
+  native:
+    enabled: false           # inject the native .so RASP into the APK
+    injectClass: com.myapp.MainActivity   # entry class (call injected into onCreate)
+```
+
+CLI flags **add to** the config (`--no-*` flags disable), e.g.
+`--rename-components`, `--obfuscate-resources`, `--rasp-native <FQN>`,
+`--rasp-signature <hex>`, `--no-auto-keep`, `--keep <pattern>`.
+
+### JVM pipeline (JAR / library)
+
+```bash
+dexshield protect --config dexshield.yml --input app.jar --output app-protected.jar
+```
+
+```kotlin
+DexShield.fromConfig(File("dexshield.yml"))
+    .protect(File("app.jar"), File("app-protected.jar"))
 ```
 
 ### Gradle plugin
@@ -110,116 +208,101 @@ dexshield {
 tasks.named("dexshieldProtect") { dependsOn("jar") }
 ```
 
-Luego: `./gradlew dexshieldProtect`. Hay un ejemplo ejecutable en
-[`examples/sample-app`](examples/sample-app) (usa `includeBuild` para tomar el
-plugin sin publicarlo).
+There's a runnable example in [`examples/sample-app`](examples/sample-app) (it
+uses `includeBuild` to consume the plugin without publishing it).
 
-### Plugin de Android (AGP)
+For an Android `com.android.application` module, the `com.dexshield.android`
+plugin hooks AGP's Artifacts API and protects each variant's classes between
+compilation and R8/D8. Since R8 already renames in an Android build, in that mode
+prefer disabling name obfuscation and keeping string encryption + control-flow.
 
-Para un módulo `com.android.application`, el plugin `com.dexshield.android` se
-engancha a la Artifacts API de AGP y protege las clases de cada variante **entre
-la compilación y R8/D8**:
+---
 
-```kotlin
-plugins {
-    id("com.android.application")
-    id("com.dexshield.android")
-}
+## Known limitations
 
-dexshield {
-    configFile.set(file("dexshield.yml"))
-}
-```
+- **Re-signing is intentionally out of scope** — the protected APK is left
+  unsigned; sign it with your own keystore (`apksigner`). DexShield never handles
+  key material.
+- **Reflection keep** covers name **literals**; names built dynamically at
+  runtime still need an explicit `keep`.
+- **Native RASP** — anti-debug (`TracerPid`) and native signature verification
+  are verified end-to-end on device (a re-signed APK aborts). The anti-Frida
+  port check has been verified positive at the `.so` level; positive detection of
+  a real Frida injection is pending validation with a live `frida-server`.
+- **Class encryption** (JVM) is not transparent yet — encrypted classes load via
+  `EncryptedClassLoader`, which must be installed at app startup; opt-in by
+  pattern, and it must not encrypt the entry point.
+- **Embedded key** — string/asset AES uses a key embedded in the artifact; it
+  frustrates static analysis, not an attacker with a debugger (white-box
+  hardening is the next step).
 
-Como R8 ya hace el renombrado en el build de Android, en este modo conviene
-**desactivar la ofuscación de nombres** en `dexshield.yml` (y el cifrado de
-clases) y dejar cifrado de strings + control-flow. La protección corre
-automáticamente en cada `assemble<Variante>`.
+---
 
-> Nota: la integración compila y typechecka contra AGP 8.5.2; la validación
-> end-to-end contra un build Android real con R8 es un paso pendiente.
+## Build
 
-### API programática (Kotlin)
-
-```kotlin
-DexShield.fromConfig(File("dexshield.yml"))
-    .protect(File("app.jar"), File("app-protected.jar"))
-```
-
-## Limitaciones conocidas
-
-- **Cifrado de strings**: cubre literales `LDC` y también los literales dentro
-  de concatenaciones `"a" + x + "b"` (que javac compila como `invokedynamic`
-  `StringConcatFactory`), reescribiéndolas a `StringBuilder`.
-- **Cifrado de clases**: no es transparente todavia — las clases cifradas se
-  cargan con el `EncryptedClassLoader`, que hay que instalar en el arranque de la
-  app (la instalación automática, dependiente de plataforma, es un paso futuro).
-  Por eso es opt-in por patrón y no debe cifrar el punto de entrada.
-- **Clave embebida**: AES-256/ECB con la clave en el artefacto; frustra el
-  análisis estático, no a un atacante con depurador (endurecimiento en fase 3).
-
-## Compilar
-
-Requiere JDK 21.
+Requires JDK 17 (Android/AGP) and JDK 21 for the Spring-style modules; the DEX
+backend and CLI build with JDK 17. Native RASP needs the Android NDK + CMake.
 
 ```bash
 ./gradlew build
 ```
 
-> Nota: en entornos con proxy corporativo (MITM TLS), `gradle.properties` ya
-> incluye `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT` para confiar en el
-> almacén de certificados de Windows.
+> Behind a corporate MITM TLS proxy, `gradle.properties` already sets
+> `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT` so Gradle trusts the Windows
+> certificate store.
 
-## Publicación
+## Publishing
 
-Los módulos librería (`dexshield-core`, `dexshield-transforms`,
-`dexshield-crypto`) publican con `maven-publish` (JAR + sources + javadoc + POM):
+The library modules (`dexshield-core`, `dexshield-transforms`, `dexshield-crypto`,
+`dexshield-dex`) publish with `maven-publish` (JAR + sources + javadoc + POM):
 
 ```bash
-./gradlew publishToMavenLocal   # a ~/.m2/repository/com/dexshield/
+./gradlew publishToMavenLocal
 ```
 
-Para publicar en **Maven Central** hay que añadir tus credenciales OSSRH y la
-firma GPG (el plugin `signing` y el repositorio `s01.oss.sonatype.org`); esas
-credenciales las aporta el mantenedor y **no se versionan**. El plugin Gradle se
-publica al **Gradle Plugin Portal** con `com.gradle.plugin-publish` (requiere la
-API key de tu cuenta del portal).
+Maven Central requires OSSRH credentials + GPG signing (provided by the
+maintainer, not versioned). The Gradle plugin publishes to the Gradle Plugin
+Portal via `com.gradle.plugin-publish`.
+
+---
 
 ## Roadmap
 
-| Fase | Contenido | Estado |
-|------|-----------|--------|
-| 1 | Ofuscación de nombres + strings, CLI, Gradle plugin | ✅ MVP funcional |
-| 2 | RASP (root/emulator/hook detection), runtime AAR | 🔶 Detectores JVM listos; AAR/nativo pendiente |
-| 3 | Control-flow obfuscation, class/asset encryption, white-box | ✅ Control-flow, cifrado de assets/clases y white-box AES listos |
-| 4 | Plugin SDK | ⬜ Planeado |
-| 5 | Producción, docs, releases | ⬜ Planeado |
+| Phase | Content | Status |
+|-------|---------|--------|
+| 1 | Name + string obfuscation, CLI, Gradle plugin | ✅ Done |
+| 2 | RASP (root/emulator/hook/tamper) + native `.so` (anti-debug, anti-Frida, signature verification) | ✅ Done, verified on real hardware |
+| 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
+| 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on POS terminals |
+| 5 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
 
-## Hecho en México 🇲🇽, para el mundo
+---
 
-DexShield se cocina en México con la misma técnica que un buen mole: **muchas
-capas**, paciencia, y un secreto muy bien guardado (cifrado con AES-256, faltaba
-más). Ofuscamos tu código con más vueltas que una glorieta del Periférico un
-lunes a las 8 a.m.
+## Made in Mexico 🇲🇽, for the world
 
-> — Oiga, ¿y este APK por qué no se deja descompilar?
-> — Ah, es que trae DexShield. Está más protegido que la receta de la salsa de la abuela. 🌮🔐
+DexShield is cooked in Mexico with the same technique as a good mole: **many
+layers**, patience, and a very well-kept secret (AES-256 encrypted, of course).
+We wrap your code with more turns than a Periférico roundabout on a Monday at
+8 a.m.
 
-Si un ingeniero inverso logra desofuscar esto sin el `mapping.txt`, le invitamos
-unos tacos al pastor. 🎉 *(oferta no válida los martes: son de canasta)*
+> — Hey, why won't this APK decompile?
+> — Oh, it's got DexShield. It's better protected than grandma's salsa recipe. 🌮🔐
 
-## Autor
+If a reverse engineer manages to de-obfuscate this without the `mapping.txt`,
+tacos al pastor are on us. 🎉 *(offer void on Tuesdays)*
 
-**DexShield** fue creado y es mantenido por **Ivan Garibay** — desarrollador de
-soluciones de pago para terminales POS (Verifone, PAX, Newland, Ingenico) y
-autor del TMS **ControlPos**, switches transaccionales ISO 8583 y SDKs de pago.
+## Author
+
+**DexShield** was created and is maintained by **Ivan Garibay** — payment-solutions
+developer for POS terminals (Verifone, PAX, Newland, Ingenico), author of the
+**ControlPos** TMS, ISO 8583 transaction switches and payment SDKs.
 
 - 👤 Ivan Garibay · ControlPos
-- 🛠️ Especialidad: Android POS, ingeniería inversa de SDKs, seguridad de apps de pago
-- 📦 Proyecto: DexShield — protección y ofuscación de código Android open-source
+- 🛠️ Focus: Android POS, SDK reverse engineering, payment-app security
+- 📦 Project: DexShield — open-source Android code protection and obfuscation
 
-> Si usas DexShield en tu proyecto, un ⭐ en el repo se agradece.
+> If you use DexShield in your project, a ⭐ on the repo is appreciated.
 
-## Licencia
+## License
 
-Apache License 2.0 — © 2026 Ivan Garibay (ControlPos). Ver [LICENSE](LICENSE).
+Apache License 2.0 — © 2026 Ivan Garibay (ControlPos). See [LICENSE](LICENSE).

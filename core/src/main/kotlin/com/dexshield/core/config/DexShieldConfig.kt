@@ -31,7 +31,15 @@ data class ObfuscationConfig(
     val level: String = "medium",
     val names: NameObfuscationConfig = NameObfuscationConfig(),
     val strings: StringObfuscationConfig = StringObfuscationConfig(),
-    val controlFlow: ControlFlowConfig = ControlFlowConfig()
+    val controlFlow: ControlFlowConfig = ControlFlowConfig(),
+    /** Ofuscación de nombres en `resources.arsc` (backend DEX / `protect-apk`). */
+    val resources: ResourceObfuscationConfig = ResourceObfuscationConfig()
+)
+
+data class ResourceObfuscationConfig(
+    val enabled: Boolean = false,
+    /** Nombres de recurso a preservar (p. ej. accedidos por `getIdentifier`). */
+    val keep: List<String> = emptyList()
 )
 
 data class ControlFlowConfig(
@@ -44,6 +52,11 @@ data class NameObfuscationConfig(
     val methods: Boolean = true,
     val fields: Boolean = true,
     val locals: Boolean = false,
+    /** Renombra también Activities/Services y actualiza el manifest (`protect-apk`). */
+    val components: Boolean = false,
+    /** Conserva automáticamente clases usadas por reflexión/JNI (recomendado). */
+    @JsonProperty("reflectionAware")
+    val reflectionAware: Boolean = true,
     /** Patrones estilo ProGuard: `com.example.**`, `com.example.*` */
     val keep: List<String> = emptyList()
 )
@@ -77,7 +90,30 @@ data class RaspConfig(
     val callback: CallbackConfig? = null,
     /** Detectores que NO crashean la app (solo reportan). */
     @JsonProperty("continueOn")
-    val continueOn: List<String> = emptyList()
+    val continueOn: List<String> = emptyList(),
+    /**
+     * SHA-256 (hex) del certificado de firma esperado, para el detector
+     * anti-tamper/anti-repackaging. Se hornea en el runtime en tiempo de
+     * protección. Si es nulo/vacío, el detector de tamper queda inactivo.
+     */
+    @JsonProperty("signatureSha256")
+    val signatureSha256: String? = null,
+    /**
+     * Si no se puede leer el certificado en runtime (p. ej. entorno sin
+     * contexto Android), ¿tratarlo como tamper? Por defecto false.
+     */
+    @JsonProperty("tamperFailClosed")
+    val tamperFailClosed: Boolean = false,
+    /** RASP nativo (`.so`) inyectado en el APK por `protect-apk`. */
+    @JsonProperty("native")
+    val nativeRasp: NativeRaspConfig = NativeRaspConfig()
+)
+
+data class NativeRaspConfig(
+    val enabled: Boolean = false,
+    /** Clase de entrada (FQN) donde inyectar la llamada `RaspBoot.check()`. */
+    @JsonProperty("injectClass")
+    val injectClass: String? = null
 )
 
 data class DetectorsConfig(

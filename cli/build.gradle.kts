@@ -8,6 +8,7 @@ dependencies {
     implementation(project(":transforms"))
     implementation(project(":rasp"))
     implementation(project(":crypto"))
+    implementation(project(":dex"))
     implementation(project(":tools"))
 
     // CLI parsing

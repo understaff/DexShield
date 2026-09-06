@@ -3,6 +3,7 @@ package com.dexshield.cli
 import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.default
+import com.github.ajalt.clikt.parameters.options.multiple
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
@@ -65,6 +66,251 @@ class AnalyzeCommand : CliktCommand(
     }
 }
 
+/**
+ * `dexshield analyze-apk --input app.apk` — inventario del/los DEX **finales**.
+ *
+ * A diferencia de `analyze` (que lee bytecode JVM de un JAR), esto opera sobre
+ * el DEX ya generado por D8/R8 dentro del APK: la vista real de lo que se
+ * publica. Base del backend DEX.
+ */
+class AnalyzeApkCommand : CliktCommand(
+    name = "analyze-apk",
+    help = "Analiza el/los classes*.dex de un APK/AAB e informa métricas y ofuscación"
+) {
+    private val input by option("--input", "-i", help = "APK/AAB a analizar")
+        .file(mustExist = true, canBeDir = false).required()
+
+    override fun run() {
+        val summary = com.dexshield.dex.DexAnalyzer.analyzeApk(input)
+        echo("Archivo:  ${input.name}")
+        echo(summary.report().trimEnd())
+    }
+}
+
+/**
+ * `dexshield strip-debug -i app.apk -o out.apk` — mutación DEX sobre el APK
+ * final: elimina la info de depuración de los `classes*.dex`. El APK de salida
+ * queda **sin firmar** (hay que re-firmarlo con `apksigner`).
+ */
+class StripDebugCommand : CliktCommand(
+    name = "strip-debug",
+    help = "Elimina la información de depuración de los DEX de un APK (requiere re-firma)"
+) {
+    private val input by option("--input", "-i", help = "APK de entrada")
+        .file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o", help = "APK de salida (sin firmar)")
+        .file().required()
+
+    override fun run() {
+        val r = com.dexshield.dex.ApkRewriter.stripDebugInfo(input, output)
+        echo("✓ DEX reescritos: ${r.dexRewritten}  ·  entradas copiadas: ${r.entriesCopied}")
+        if (r.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma el APK antes de instalar:")
+            echo("    zipalign -p -f 4 ${output.name} aligned.apk")
+            echo("    apksigner sign --ks tu-keystore.jks aligned.apk")
+        }
+    }
+}
+
+/**
+ * `dexshield encrypt-strings -i app.apk -o out.apk` — encriptación de strings a
+ * nivel DEX sobre el APK final (inyecta el runtime `dexrt.S`). El APK de salida
+ * queda **sin firmar** (re-firmar con `apksigner`).
+ */
+class EncryptStringsCommand : CliktCommand(
+    name = "encrypt-strings",
+    help = "Encripta las cadenas de los DEX de un APK (nivel Dalvik; requiere re-firma)"
+) {
+    private val input by option("--input", "-i", help = "APK de entrada")
+        .file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o", help = "APK de salida (sin firmar)")
+        .file().required()
+
+    override fun run() {
+        val (apk, enc) = com.dexshield.dex.ApkRewriter.encryptStrings(input, output)
+        echo("✓ DEX reescritos: ${apk.dexRewritten}  ·  strings cifradas: ${enc.encrypted}  ·  omitidas (reg≥16): ${enc.skipped}")
+        if (apk.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma el APK antes de instalar:")
+            echo("    zipalign -p -f 4 ${output.name} aligned.apk")
+            echo("    apksigner sign --ks tu-keystore.jks aligned.apk")
+        }
+    }
+}
+
+/**
+ * `dexshield rename-classes -i app.apk -o out.apk` — renombra clases a nivel DEX
+ * en el APK final. El APK de salida queda **sin firmar** (re-firmar con apksigner).
+ */
+class RenameClassesCommand : CliktCommand(
+    name = "rename-classes",
+    help = "Renombra clases en los DEX de un APK (nivel Dalvik; requiere re-firma)"
+) {
+    private val input by option("--input", "-i", help = "APK de entrada")
+        .file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o", help = "APK de salida (sin firmar)")
+        .file().required()
+    private val keep by option("--keep", "-k", help = "Patrón keep (repetible): FQN exacto o prefijo con **")
+        .multiple()
+    private val mapping by option("--mapping", "-m", help = "Ruta para escribir el mapping.txt")
+        .file()
+
+    override fun run() {
+        val (apk, map) = com.dexshield.dex.ApkRewriter.renameClasses(input, output, keep)
+        echo("✓ DEX reescritos: ${apk.dexRewritten}  ·  clases renombradas: ${map.size}")
+        mapping?.let { f ->
+            f.writeText(map.toSortedMap().entries.joinToString("\n") { "${it.key} -> ${it.value}:" } + "\n")
+            echo("  mapping.txt → ${f.path}")
+        }
+        if (apk.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma el APK antes de instalar (zipalign + apksigner).")
+        }
+    }
+}
+
+/**
+ * `dexshield rename-members -i app.apk -o out.apk` — renombra métodos
+ * private/static a nivel DEX. APK de salida **sin firmar**.
+ */
+class RenameMembersCommand : CliktCommand(
+    name = "rename-members",
+    help = "Renombra métodos private/static en los DEX de un APK (requiere re-firma)"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o").file().required()
+    private val keep by option("--keep", "-k", help = "Clase a excluir (FQN, repetible)").multiple()
+    private val mapping by option("--mapping", "-m").file()
+
+    override fun run() {
+        val (apk, map) = com.dexshield.dex.ApkRewriter.renameMembers(input, output, keep)
+        echo("✓ DEX reescritos: ${apk.dexRewritten}  ·  miembros renombrados: ${map.size} (métodos private/static + campos private/static)")
+        mapping?.let { f ->
+            f.writeText(map.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
+            echo("  mapping → ${f.path}")
+        }
+        if (apk.signatureRemoved) echo("⚠ Firma v1 eliminada. Re-firma antes de instalar.")
+    }
+}
+
+/**
+ * `dexshield rename-virtual -i app.apk -o out.apk` — renombra métodos virtuales
+ * seguros (jerarquía totalmente interna) a nivel DEX. APK de salida **sin firmar**.
+ */
+class RenameVirtualCommand : CliktCommand(
+    name = "rename-virtual",
+    help = "Renombra métodos virtuales seguros en los DEX de un APK (requiere re-firma)"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o").file().required()
+    private val keep by option("--keep", "-k", help = "Clase a excluir (FQN, repetible)").multiple()
+    private val mapping by option("--mapping", "-m").file()
+
+    override fun run() {
+        val (apk, map) = com.dexshield.dex.ApkRewriter.renameVirtualMethods(input, output, keep)
+        echo("✓ DEX reescritos: ${apk.dexRewritten}  ·  métodos virtuales renombrados: ${map.size}")
+        mapping?.let { f ->
+            f.writeText(map.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
+            echo("  mapping → ${f.path}")
+        }
+        if (apk.signatureRemoved) echo("⚠ Firma v1 eliminada. Re-firma antes de instalar.")
+    }
+}
+
+/**
+ * Deriva las opciones del pipeline DEX desde la config YAML de DexShield,
+ * reutilizando las mismas secciones que el pipeline JVM (`obfuscation.*`).
+ */
+private fun cfgToOptions(cfg: com.dexshield.core.config.DexShieldConfig): com.dexshield.dex.ApkProtector.Options {
+    val obf = cfg.obfuscation
+    val names = obf.names
+    val rasp = cfg.rasp
+    return com.dexshield.dex.ApkProtector.Options(
+        renameClasses = obf.enabled && names.classes,
+        // 'members' cubre métodos direct/static y campos; 'virtual' son los métodos virtuales.
+        renameMembers = obf.enabled && (names.methods || names.fields),
+        renameVirtual = obf.enabled && names.methods,
+        encryptStrings = obf.strings.enabled,
+        // strip-debug al ofuscar, salvo build de depuración (debug.verbose).
+        stripDebug = obf.enabled && !cfg.debug.verbose,
+        autoKeepReflection = names.reflectionAware,
+        renameComponents = obf.enabled && names.components,
+        obfuscateResources = obf.resources.enabled,
+        resourceKeep = obf.resources.keep,
+        raspNative = rasp.nativeRasp.enabled && rasp.nativeRasp.injectClass != null,
+        raspInjectClass = rasp.nativeRasp.injectClass,
+        raspSignatureSha256 = rasp.signatureSha256,
+        keep = names.keep
+    )
+}
+
+/**
+ * `dexshield protect-apk -i app.apk -o out.apk` — pipeline DEX completo sobre el
+ * APK final: rename clases/miembros/virtuales + encrypt-strings + strip-debug.
+ * Con `--config` deriva las opciones de un `dexshield.yml`.
+ * APK de salida **sin firmar** (re-firmar con `apksigner`).
+ */
+class ProtectApkCommand : CliktCommand(
+    name = "protect-apk",
+    help = "Protege un APK aplicando toda la cadena de transforms DEX (requiere re-firma)"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o").file().required()
+    private val config by option("--config", "-c", help = "dexshield.yml (deriva las opciones)")
+        .file(mustExist = true, canBeDir = false)
+    private val keep by option("--keep", "-k", help = "Clase/patrón a excluir (repetible)").multiple()
+    private val mapping by option("--mapping", "-m", help = "Ruta del mapping.txt").file()
+    private val noRenameClasses by option("--no-rename-classes").flag()
+    private val noRenameMembers by option("--no-rename-members").flag()
+    private val noRenameVirtual by option("--no-rename-virtual").flag()
+    private val noEncryptStrings by option("--no-encrypt-strings").flag()
+    private val noStripDebug by option("--no-strip-debug").flag()
+    private val noAutoKeep by option("--no-auto-keep",
+        help = "Desactiva el keep automático reflection/JNI-aware").flag()
+    private val renameComponents by option("--rename-components",
+        help = "También renombra Activities/Services y actualiza el manifest").flag()
+    private val raspClass by option("--rasp-native",
+        help = "Inyecta el RASP nativo (.so) y la llamada en <FQN>.onCreate")
+    private val raspSignature by option("--rasp-signature",
+        help = "SHA-256 (hex) del cert de firma esperado; verificación nativa anti-tamper")
+    private val obfuscateResources by option("--obfuscate-resources",
+        help = "Ofusca los nombres en resources.arsc (IDs intactos)").flag()
+    private val resourceKeep by option("--resource-keep", help = "Nombre de recurso a preservar (repetible)").multiple()
+
+    override fun run() {
+        // Base: config YAML si se pasa; si no, todo activado. Los flags --no-*
+        // desactivan sobre esa base.
+        val base = config?.let { cfgToOptions(ConfigParser().parse(it)) }
+            ?: com.dexshield.dex.ApkProtector.Options()
+        // Los flags --no-* desactivan; los flags positivos SUMAN a la config base.
+        val opts = base.copy(
+            renameClasses = base.renameClasses && !noRenameClasses,
+            renameMembers = base.renameMembers && !noRenameMembers,
+            renameVirtual = base.renameVirtual && !noRenameVirtual,
+            encryptStrings = base.encryptStrings && !noEncryptStrings,
+            stripDebug = base.stripDebug && !noStripDebug,
+            autoKeepReflection = base.autoKeepReflection && !noAutoKeep,
+            renameComponents = base.renameComponents || renameComponents,
+            raspNative = base.raspNative || raspClass != null,
+            raspInjectClass = raspClass ?: base.raspInjectClass,
+            raspSignatureSha256 = raspSignature ?: base.raspSignatureSha256,
+            obfuscateResources = base.obfuscateResources || obfuscateResources,
+            resourceKeep = (base.resourceKeep + resourceKeep).distinct(),
+            keep = (base.keep + keep).distinct()
+        )
+        val r = com.dexshield.dex.ApkProtector.protect(input, output, opts)
+        val s = r.stats
+        echo("✓ Protegido: ${output.name}")
+        echo("  DEX: ${s.dexProcessed}  ·  clases: ${s.classesRenamed}  ·  miembros: ${s.membersRenamed}  ·  virtuales: ${s.virtualsRenamed}  ·  strings: ${s.stringsEncrypted}")
+        mapping?.let { f ->
+            f.writeText(r.mapping.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
+            echo("  mapping → ${f.path}")
+        }
+        if (r.apk.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma antes de instalar:")
+            echo("    zipalign -p -f 4 ${output.name} aligned.apk && apksigner sign --ks tu.jks aligned.apk")
+        }
+    }
+}
+
 /** `dexshield validate --config c.yml` — valida la configuración. */
 class ValidateCommand : CliktCommand(
     name = "validate",
@@ -80,6 +326,10 @@ class ValidateCommand : CliktCommand(
 
 fun main(args: Array<String>) {
     DexShieldCli()
-        .subcommands(ProtectCommand(), AnalyzeCommand(), ValidateCommand())
+        .subcommands(
+            ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),
+            StripDebugCommand(), EncryptStringsCommand(), RenameClassesCommand(),
+            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), ValidateCommand()
+        )
         .main(args)
 }

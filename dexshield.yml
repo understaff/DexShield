@@ -13,6 +13,8 @@ obfuscation:
     methods: true
     fields: true
     locals: false
+    components: false        # protect-apk: renombra Activities/Services + actualiza el manifest
+    reflectionAware: true    # conserva auto clases usadas por Class.forName / JNI (recomendado)
     keep:
       # No renombrar la API pública ni los modelos serializados.
       - "com.myapp.api.**"
@@ -22,6 +24,10 @@ obfuscation:
     algorithm: aes-256
     excludes:
       - "com.myapp.debug.**"
+  resources:                 # protect-apk: ofusca los nombres de resources.arsc (IDs intactos)
+    enabled: false
+    keep:
+      - "app_name"           # p. ej. nombres accedidos por getIdentifier
 
 # --- Secciones de fases futuras (aún no implementadas) ---
 encryption:
@@ -38,6 +44,20 @@ rasp:
       enabled: false
     emulator:
       enabled: false
+    tamper:
+      enabled: false          # anti-repackaging por verificación de firma
+  # SHA-256 (hex) del certificado de firma esperado. Obténlo con:
+  #   keytool -printcert -jarfile app.apk        (busca "SHA256:")
+  #   apksigner verify --print-certs app.apk     (SHA-256 del signer)
+  # Quita los ':' y pásalo en minúsculas. Sin esto, el detector tamper queda inactivo.
+  signatureSha256: ""
+  # Si en runtime no se puede leer el certificado, ¿tratarlo como manipulación?
+  tamperFailClosed: false
+  # RASP nativo (.so) para protect-apk: inyecta la llamada + verificación de
+  # firma NATIVA (no-hookeable) usando signatureSha256 de arriba.
+  native:
+    enabled: false
+    injectClass: com.myapp.MainActivity   # clase de entrada (onCreate)
 
 debug:
   verbose: false

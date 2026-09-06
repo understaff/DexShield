@@ -1,0 +1,71 @@
+package com.dexshield.dex
+
+import io.kotest.core.spec.style.StringSpec
+import io.kotest.matchers.booleans.shouldBeFalse
+import io.kotest.matchers.booleans.shouldBeTrue
+import io.kotest.matchers.ints.shouldBeGreaterThan
+import io.kotest.matchers.shouldBe
+import org.jf.dexlib2.Opcode
+import org.jf.dexlib2.Opcodes
+import org.jf.dexlib2.dexbacked.DexBackedDexFile
+import org.jf.dexlib2.iface.instruction.ReferenceInstruction
+import org.jf.dexlib2.iface.reference.StringReference
+
+private fun fixture(): ByteArray =
+    DexStringEncryptorTest::class.java.getResourceAsStream("/fixture.dex")!!.use { it.readBytes() }
+
+/** Todas las cadenas cargadas por const-string(/jumbo) en el DEX. */
+private fun constStrings(bytes: ByteArray): List<String> {
+    val dex = DexBackedDexFile(Opcodes.getDefault(), bytes)
+    val out = ArrayList<String>()
+    for (cls in dex.classes) for (m in cls.methods) {
+        val impl = m.implementation ?: continue
+        for (insn in impl.instructions) {
+            if (insn.opcode == Opcode.CONST_STRING || insn.opcode == Opcode.CONST_STRING_JUMBO) {
+                out.add(((insn as ReferenceInstruction).reference as StringReference).string)
+            }
+        }
+    }
+    return out
+}
+
+class DexStringEncryptorTest : StringSpec({
+
+    "el fixture original carga la constante en claro" {
+        constStrings(fixture()).any { it.contains("secreto-DEX-fixture") }.shouldBeTrue()
+    }
+
+    "encrypt reemplaza el plaintext por cifrado e inyecta el runtime dexrt.S" {
+        val result = DexStringEncryptor.encrypt(fixture())
+        result.encrypted shouldBeGreaterThan 0
+
+        val outStrings = constStrings(result.dexBytes)
+        // El literal en claro ya no se carga por const-string.
+        outStrings.any { it.contains("secreto-DEX-fixture") }.shouldBeFalse()
+
+        // El cifrado correspondiente sí está presente y descifra al original.
+        outStrings shouldContainCipherThatDecrypts "Hola, "
+
+        // La clase runtime quedó inyectada.
+        val dex = DexBackedDexFile(Opcodes.getDefault(), result.dexBytes)
+        dex.classes.any { it.type == "Ldexrt/S;" }.shouldBeTrue()
+        // Y las clases originales siguen ahí.
+        dex.classes.any { it.type == "Lcom/example/demo/Greeter;" }.shouldBeTrue()
+    }
+
+    "el DEX resultante sigue siendo parseable por nuestro parser" {
+        val result = DexStringEncryptor.encrypt(fixture())
+        val parsed = DexFile.parse(result.dexBytes)
+        parsed.version shouldBe "035"
+        // 2 originales + runtime dexrt.S
+        parsed.classes.size shouldBe 3
+    }
+})
+
+/** Matcher: alguna cadena de la lista, descifrada, es igual a [plain]. */
+private infix fun List<String>.shouldContainCipherThatDecrypts(plain: String) {
+    val target = DexStringEncryptor.encryptString(plain)
+    if (none { it == target }) {
+        throw AssertionError("No se encontró el cifrado esperado de \"$plain\" en $this")
+    }
+}

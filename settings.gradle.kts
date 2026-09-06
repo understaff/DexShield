@@ -21,6 +21,8 @@ include(":core")
 include(":transforms")
 include(":rasp")
 include(":crypto")
+include(":dex")
+include(":rasp-native")
 
 // Plugin & tooling
 include(":gradle-plugin")

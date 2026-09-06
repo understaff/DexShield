@@ -59,3 +59,9 @@ local.properties
 
 # Gradle wrapper: el JAR SÍ debe versionarse (lo necesita el CI y quien clone).
 !gradle/wrapper/gradle-wrapper.jar
+
+# --- DexShield: recursos y fixtures que SÍ se versionan (pese a *.so/*.dex) ---
+!dex/src/main/resources/**
+!dex/src/test/resources/**
+!rasp-native/src/main/jniLibs/**
+# El .so se recompila con NDK/CMake; el jniLibs versionado es la copia de release.

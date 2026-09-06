@@ -76,7 +76,18 @@ class RaspInjector : Transform {
         }
 
         if (pool.getClass(DetectionRuntimeRef.INTERNAL_NAME) == null) {
-            pool.addClass(DetectionRuntimeRef.loadBytecode())
+            val signature = config.rasp.signatureSha256
+            val tamperEnabled = config.rasp.detectors.tamper.enabled && !signature.isNullOrBlank()
+            val bytecode = if (tamperEnabled) {
+                log.info("Anti-tamper activo: horneando firma esperada (SHA-256) en el runtime")
+                DetectionRuntimeRef.loadBytecode(signature, config.rasp.tamperFailClosed)
+            } else {
+                if (config.rasp.detectors.tamper.enabled) {
+                    log.warn("Detector tamper habilitado pero sin rasp.signatureSha256; queda inactivo")
+                }
+                DetectionRuntimeRef.loadBytecode()
+            }
+            pool.addClass(bytecode)
         }
 
         log.info("RASP inyectado en {} métodos", injectedCount)
