@@ -21,13 +21,13 @@ allprojects {
 subprojects {
     plugins.withId("org.jetbrains.kotlin.jvm") {
         extensions.configure<JavaPluginExtension> {
-            sourceCompatibility = JavaVersion.VERSION_21
-            targetCompatibility = JavaVersion.VERSION_21
+            sourceCompatibility = JavaVersion.VERSION_17
+            targetCompatibility = JavaVersion.VERSION_17
         }
 
         tasks.withType<KotlinCompile>().configureEach {
             kotlinOptions {
-                jvmTarget = "21"
+                jvmTarget = "17"
                 freeCompilerArgs = listOf("-opt-in=kotlin.RequiresOptIn")
             }
         }

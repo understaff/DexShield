@@ -2,6 +2,7 @@ package com.dexshield.transforms
 
 import com.dexshield.core.config.ConfigParser
 import com.dexshield.core.config.DexShieldConfig
+import com.dexshield.core.classpool.ClassPool
 import com.dexshield.core.io.JarIO
 import com.dexshield.core.pipeline.Pipeline
 import com.dexshield.transforms.encryption.AssetEncryptor
@@ -67,6 +68,32 @@ class DexShield(private val config: DexShieldConfig) {
         if (config.debug.profile) {
             pipeline.printStatistics()
         }
+    }
+
+    /**
+     * Variante para integraciones que ya tienen las clases en memoria (p. ej. el
+     * hook de variantes de AGP, que entrega jars + directorios de clases en vez de
+     * un JAR único). Ejecuta el mismo pipeline sobre [pool] y devuelve el pool
+     * transformado; escribe el `mapping.txt` si se indica [mappingFile].
+     *
+     * No hace E/S de JAR: el llamador serializa el pool resultante como prefiera.
+     */
+    fun protectPool(pool: ClassPool, mappingFile: File? = null): ClassPool {
+        log.info("Protegiendo pool en memoria: {} clases", pool.size)
+        val pipeline = Pipeline(config)
+            .register(nameObfuscator)
+            .register(stringEncryptor)
+            .register(controlFlowObfuscator)
+            .register(assetEncryptor)
+            .register(raspInjector)
+            .register(classEncryptor)
+        val result = pipeline.execute(pool)
+        if (mappingFile != null) {
+            MappingWriter().write(nameObfuscator.mapping, mappingFile)
+            log.info("Mapping escrito en {}", mappingFile.absolutePath)
+        }
+        if (config.debug.profile) pipeline.printStatistics()
+        return result
     }
 
     companion object {
