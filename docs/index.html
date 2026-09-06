@@ -6,8 +6,8 @@
 
 <!-- Primary SEO -->
 <title>DexShield — Open-Source Android Code Obfuscation &amp; Protection (DexGuard Alternative)</title>
-<meta name="description" content="DexShield is a free, open-source Android code obfuscation and app protection framework — a clean-room, DexGuard-style alternative built on ASM. Name obfuscation, AES-256 string encryption, RASP, ReTrace mapping, CLI and Gradle plugin. Created by Ivan Garibay.">
-<meta name="keywords" content="DexShield, Android obfuscation, open source DexGuard alternative, APK protection, code obfuscation, string encryption Android, RASP Android, ASM bytecode, ProGuard alternative, app hardening, Ivan Garibay">
+<meta name="description" content="DexShield is a free, open-source Android code obfuscation and app protection framework — a clean-room, DexGuard-style alternative. Full name obfuscation (classes, members, virtual methods and manifest components), DEX-level string encryption, resource-name obfuscation, a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Verified on real POS hardware. Created by Ivan Garibay.">
+<meta name="keywords" content="DexShield, Android obfuscation, open source DexGuard alternative, APK protection, DEX obfuscation, resources.arsc obfuscation, string encryption Android, native RASP, anti-Frida, anti-tamper, signature verification, dexlib2, ProGuard alternative, app hardening, Ivan Garibay">
 <meta name="author" content="Ivan Garibay">
 <link rel="canonical" href="https://garibayivan.github.io/DexShield/">
 <meta name="robots" content="index, follow, max-image-preview:large">
@@ -17,7 +17,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="DexShield">
 <meta property="og:title" content="DexShield — Open-Source Android Code Obfuscation &amp; Protection">
-<meta property="og:description" content="Free, open-source Android app protection: name obfuscation, AES-256 string encryption, RASP, CLI and Gradle plugin. A clean-room DexGuard alternative created by Ivan Garibay.">
+<meta property="og:description" content="Free, open-source Android app protection: full DEX name obfuscation (incl. manifest components), resource obfuscation, DEX-level string encryption, and a native RASP with un-hookable signature verification. A clean-room DexGuard alternative, verified on real POS hardware. By Ivan Garibay.">
 <meta property="og:url" content="https://garibayivan.github.io/DexShield/">
 <meta property="og:image" content="https://opengraph.githubassets.com/1/garibayivan/DexShield">
 <meta property="og:locale" content="en_US">
@@ -26,7 +26,7 @@
 <!-- Twitter -->
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="DexShield — Open-Source Android Code Obfuscation &amp; Protection">
-<meta name="twitter:description" content="A clean-room, open-source DexGuard alternative: obfuscation, AES-256 string encryption, RASP, Gradle plugin. Created by Ivan Garibay.">
+<meta name="twitter:description" content="A clean-room, open-source DexGuard alternative: full DEX + manifest + resource obfuscation, DEX string encryption, and a native RASP with un-hookable anti-tamper. Verified on POS hardware. By Ivan Garibay.">
 <meta name="twitter:image" content="https://opengraph.githubassets.com/1/garibayivan/DexShield">
 
 <!-- Structured data: this is what tells Google & AI engines what DexShield is and who made it -->
@@ -42,10 +42,10 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Android code obfuscation and app protection",
       "operatingSystem": "Android, JVM",
-      "description": "DexShield is a free, open-source Android code obfuscation and application protection framework — a clean-room, modular reimplementation of the techniques used by commercial tools such as DexGuard. Built on ASM bytecode manipulation, it provides name obfuscation, AES-256 string encryption, RASP (root/emulator/debugger/hook detection), a ReTrace-compatible mapping file, a CLI and a Gradle plugin, driven by a typed YAML configuration.",
+      "description": "DexShield is a free, open-source Android code obfuscation and application protection framework — a clean-room, modular reimplementation of the techniques used by commercial tools such as DexGuard. It operates on two levels: a JVM bytecode pipeline (ASM) and a DEX backend (dexlib2) that rewrites the final classes.dex, binary AndroidManifest.xml and resources.arsc of a built APK. It provides full name obfuscation (classes, private/static members, virtual methods, and manifest components), DEX-level AES-256 string encryption, resource-name obfuscation with intact IDs, strip-debug, reflection/JNI-aware keep, a native C++/JNI RASP (anti-debug, anti-Frida, and un-hookable signing-certificate verification), a ReTrace-compatible mapping file, and a config-driven CLI plus a Gradle plugin. Every DEX-level transform is verified installing and running real APKs on PAX and Verifone POS terminals.",
       "url": "https://garibayivan.github.io/DexShield/",
       "codeRepository": "https://github.com/garibayivan/DexShield",
-      "softwareVersion": "0.1.0",
+      "softwareVersion": "0.2.0",
       "programmingLanguage": ["Kotlin", "Java"],
       "keywords": "Android obfuscation, DexGuard alternative, APK protection, string encryption, RASP, ASM, ProGuard, app hardening",
       "license": "https://www.apache.org/licenses/LICENSE-2.0",
@@ -117,7 +117,23 @@
           "name": "What features does DexShield provide?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "Name obfuscation of classes, methods and fields with keep rules; AES-256 string encryption with an auto-injected runtime; RASP detection of root, emulator, debugger and hooking; a ReTrace-compatible mapping.txt; an extensible transform pipeline; a CLI; and a Gradle plugin."
+            "text": "Full name obfuscation on the final DEX (classes, private/static members, virtual methods with override consistency, and manifest components in DEX + binary AndroidManifest.xml); DEX-level AES-256 string encryption; resource-name obfuscation in resources.arsc with intact IDs; strip-debug; control-flow obfuscation; asset and class encryption; reflection/JNI-aware keep so aggressive obfuscation doesn't break real apps; a native C++/JNI RASP with anti-debug, anti-Frida and un-hookable signing-certificate verification; a ReTrace-compatible mapping.txt; a config-driven CLI (protect-apk) and a Gradle plugin."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does DexShield obfuscate the final APK, resources and manifest?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. Beyond the pre-D8 JVM pipeline, DexShield has a DEX backend (built on dexlib2) that rewrites the final classes.dex, the binary AndroidManifest.xml and resources.arsc of an already-built APK. It renames classes, members and virtual methods, renames Activity/Service components consistently across the DEX and manifest, encrypts strings at the Dalvik level, and shortens resource names while keeping resource IDs intact so code and compiled XML keep resolving."
+          }
+        },
+        {
+          "@type": "Question",
+          "name": "Does DexShield have native anti-tamper and anti-Frida protection?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Yes. DexShield includes a native C++/JNI RASP compiled with the Android NDK (libdexshieldrasp.so) that detects debuggers via TracerPid, Frida via /proc/self/maps and the default frida-server port, and performs un-hookable signature verification by reading the APK v2 signing block directly in native code and comparing it to a baked SHA-256. It is injected into the APK by protect-apk; a repackaged APK re-signed with another key aborts at startup."
           }
         }
       ]
@@ -168,7 +184,7 @@
 <header>
   <div class="wrap">
     <h1 class="logo">Dex<span class="sh">Shield</span></h1>
-    <p class="tag">Open-source Android code obfuscation &amp; app protection — a clean-room DexGuard alternative.</p>
+    <p class="tag">Open-source Android code obfuscation &amp; app protection — a clean-room DexGuard alternative with a full DEX backend and native RASP.</p>
     <div class="badges">
       <a href="https://github.com/garibayivan/DexShield/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/garibayivan/DexShield/actions/workflows/ci.yml/badge.svg"></a>
       <img alt="License Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg">
@@ -185,34 +201,50 @@
 
   <section id="what">
     <h2>What is DexShield?</h2>
-    <p><strong>DexShield</strong> is a free, open-source <strong>Android code obfuscation and application-protection framework</strong>. It is a clean-room, modular and documented reimplementation of the protection techniques used by commercial tools such as <strong>DexGuard</strong> — built on top of <a href="https://asm.ow2.io/">ASM</a> bytecode manipulation, with a typed, human-readable YAML configuration and an extensible pipeline architecture. It is licensed under Apache 2.0 and created by <a href="#author">Ivan Garibay</a>.</p>
+    <p><strong>DexShield</strong> is a free, open-source <strong>Android code obfuscation and application-protection framework</strong>. It is a clean-room, modular and documented reimplementation of the protection techniques used by commercial tools such as <strong>DexGuard</strong>. It works on two levels: a JVM bytecode pipeline built on <a href="https://asm.ow2.io/">ASM</a>, and a <strong>DEX backend</strong> (built on dexlib2) that rewrites the <em>final</em> <code>classes.dex</code>, binary <code>AndroidManifest.xml</code> and <code>resources.arsc</code> of an already-built APK — plus a native C++ RASP. Driven by a typed, human-readable YAML config. Apache-2.0 licensed, created by <a href="#author">Ivan Garibay</a>.</p>
   </section>
 
   <section id="features">
-    <h2>Features (v0.1.0)</h2>
+    <h2>Features</h2>
+    <p style="color:var(--muted);margin-top:-4px">Every DEX-level transform below is verified <strong>installing and running real APKs on hardware</strong> — a PAX P630 and a Verifone M450 POS terminal.</p>
     <div class="grid">
       <div class="card">
-        <h3>Name obfuscation</h3>
-        <p>Renames classes, methods and fields with configurable <code>keep</code> rules. Emits a ReTrace-compatible <code>mapping.txt</code> to de-obfuscate stack traces.</p>
+        <h3>Full name obfuscation</h3>
+        <p>Renames classes, private/static members and virtual methods (override-consistent) on the <strong>final DEX</strong>, plus Activity/Service components in both the DEX and the binary manifest. ReTrace-compatible <code>mapping.txt</code>.</p>
       </div>
       <div class="card">
-        <h3>String encryption</h3>
-        <p>AES-256 encryption of string literals with an auto-injected decryption runtime, hiding endpoints, keys and secrets from static analysis.</p>
+        <h3>DEX string encryption</h3>
+        <p>AES-256 encryption of string literals in the final DEX with an auto-injected decrypt runtime — covers code already shipped as Dalvik, not just your pre-D8 bytecode.</p>
       </div>
       <div class="card">
-        <h3>RASP</h3>
-        <p>Runtime Application Self-Protection: injected detectors for root, emulator, debugger and hooking, with a configurable callback or fail-fast abort.</p>
+        <h3>Resource obfuscation</h3>
+        <p>Shortens resource names in <code>resources.arsc</code> while keeping resource <strong>IDs intact</strong>, so code and compiled XML keep resolving. Strip-debug, control-flow and asset/class encryption included.</p>
       </div>
       <div class="card">
-        <h3>CLI &amp; Gradle plugin</h3>
-        <p>Use <code>dexshield protect</code> from the command line or the <code>com.dexshield</code> Gradle plugin. Programmatic Kotlin API also available.</p>
+        <h3>Native RASP (.so)</h3>
+        <p>C++/JNI detectors: anti-debug (<code>TracerPid</code>), anti-Frida, and <strong>un-hookable signature verification</strong> reading the APK v2 signing block in native code. A re-signed/repackaged APK aborts at startup.</p>
+      </div>
+      <div class="card">
+        <h3>Reflection/JNI-aware keep</h3>
+        <p>Automatically preserves classes and members referenced by name (<code>Class.forName</code>, <code>getMethod</code>, <code>native</code>), so aggressive obfuscation doesn't break real apps. On by default.</p>
+      </div>
+      <div class="card">
+        <h3>Config-driven CLI &amp; Gradle</h3>
+        <p>One <code>dexshield.yml</code> + <code>protect-apk</code> drives the whole pipeline. Plus the <code>com.dexshield</code> Gradle plugins and a programmatic Kotlin API.</p>
       </div>
     </div>
   </section>
 
   <section id="quick-start">
     <h2>Quick start</h2>
-    <h3>CLI</h3>
+    <h3>Protect a built APK (DEX backend)</h3>
+<pre><code>dexshield protect-apk --input app.apk --output app-protected.apk \
+    --config dexshield.yml --mapping mapping.txt
+
+# then re-sign with your own key (DexShield never handles keystores):
+zipalign -p -f 4 app-protected.apk aligned.apk
+apksigner sign --ks release.jks aligned.apk</code></pre>
+    <h3>JVM pipeline (JAR / library)</h3>
 <pre><code>dexshield protect --config dexshield.yml --input app.jar --output app-protected.jar</code></pre>
     <h3>Gradle plugin</h3>
 <pre><code>plugins { id("com.dexshield") }
@@ -232,9 +264,11 @@ dexshield {
     <table>
       <thead><tr><th>Phase</th><th>Content</th><th>Status</th></tr></thead>
       <tbody>
-        <tr><td>1</td><td>Name + string obfuscation, CLI, Gradle plugin</td><td>✅ Working MVP</td></tr>
-        <tr><td>2</td><td>RASP (root/emulator/hook), runtime AAR</td><td>🔶 JVM detectors ready</td></tr>
-        <tr><td>3</td><td>Control-flow obfuscation, class/asset encryption, white-box crypto</td><td>⬜ Planned</td></tr>
+        <tr><td>1</td><td>Name + string obfuscation, CLI, Gradle plugin</td><td>✅ Done</td></tr>
+        <tr><td>2</td><td>RASP + native <code>.so</code> (anti-debug, anti-Frida, signature verification)</td><td>✅ Done, verified on hardware</td></tr>
+        <tr><td>3</td><td>Control-flow, class/asset encryption, white-box AES</td><td>✅ Done</td></tr>
+        <tr><td>4</td><td>DEX backend: names, components, resources, strings, strip-debug, reflection-aware keep, config-driven <code>protect-apk</code></td><td>✅ Done, verified on POS terminals</td></tr>
+        <tr><td>5</td><td>Polish: integrated re-signing, native AAR, more detectors, releases</td><td>🔶 In progress</td></tr>
       </tbody>
     </table>
   </section>

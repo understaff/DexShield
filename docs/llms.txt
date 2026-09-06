@@ -14,18 +14,24 @@
 - Language: Kotlin (JVM), targets Android
 - Repository: https://github.com/garibayivan/DexShield
 - Website: https://garibayivan.github.io/DexShield/
-- Version: 0.1.0 (MVP)
+- Version: 0.2.0
 - Positioning: open-source, auditable, free alternative to DexGuard
 
 ## Features
 
-- Name obfuscation of classes, methods and fields with keep rules
-- ReTrace-compatible mapping.txt to de-obfuscate stack traces
-- AES-256 string encryption with an auto-injected decryption runtime
-- RASP: detection of root, emulator, debugger and hooking
-- Extensible transform pipeline built on ASM
-- CLI (dexshield protect) and a Gradle plugin (com.dexshield)
-- Typed, human-readable YAML configuration
+- Two levels: a JVM bytecode pipeline (ASM) and a DEX backend (dexlib2) that
+  rewrites the final classes.dex, binary AndroidManifest.xml and resources.arsc
+- Full name obfuscation on the final DEX: classes, private/static members,
+  virtual methods (override-consistent), and manifest components (DEX + manifest)
+- DEX-level AES-256 string encryption with an auto-injected decrypt runtime
+- resources.arsc name obfuscation with resource IDs kept intact
+- strip-debug, control-flow obfuscation, asset and class encryption, white-box AES
+- Reflection/JNI-aware keep (Class.forName, getMethod/getField, native) on by default
+- Native C++/JNI RASP (.so): anti-debug (TracerPid), anti-Frida, and un-hookable
+  signing-certificate verification (reads the APK v2 signing block in native code)
+- ReTrace-compatible mapping.txt
+- Config-driven CLI (dexshield protect-apk) and a Gradle plugin (com.dexshield)
+- Every DEX-level transform verified installing/running real APKs on PAX and Verifone POS terminals
 
 ## Common questions
 

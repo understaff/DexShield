@@ -94,14 +94,21 @@
     <tbody>
       <tr><td>License &amp; cost</td><td class="yes">Apache 2.0 · free</td><td>Proprietary · paid</td></tr>
       <tr><td>Source code</td><td class="yes">Open, auditable, extensible</td><td>Closed</td></tr>
-      <tr><td>Name obfuscation</td><td class="yes">Yes (classes, methods, fields, keep rules)</td><td>Yes</td></tr>
+      <tr><td>Name obfuscation (code)</td><td class="yes">Yes — classes, private/static members, virtual methods (override-consistent)</td><td>Yes</td></tr>
+      <tr><td>Manifest component renaming</td><td class="yes">Yes — DEX + binary AndroidManifest.xml coordinated</td><td>Yes</td></tr>
+      <tr><td>Resource obfuscation (resources.arsc)</td><td class="yes">Yes — names shortened, IDs kept intact</td><td>Yes</td></tr>
+      <tr><td>Operates on the final APK (post-D8/R8)</td><td class="yes">Yes — DEX backend (dexlib2)</td><td>Yes</td></tr>
+      <tr><td>String encryption</td><td class="yes">Yes — AES-256 at DEX level (+ JVM LDC/concat)</td><td>Yes</td></tr>
+      <tr><td>Reflection/JNI-aware keep</td><td class="yes">Yes — Class.forName, getMethod/getField, native (auto)</td><td>Yes</td></tr>
       <tr><td>Mapping / de-obfuscation</td><td class="yes">ReTrace-compatible mapping.txt</td><td>Yes</td></tr>
-      <tr><td>String encryption</td><td>AES-256 (LDC literals)</td><td>Yes (broader coverage)</td></tr>
-      <tr><td>RASP (root/emulator/debug/hook)</td><td>JVM detectors ready</td><td>Extensive</td></tr>
-      <tr><td>Control-flow obfuscation / virtualization</td><td class="no">Planned (phase 3)</td><td>Yes</td></tr>
-      <tr><td>White-box cryptography</td><td class="no">Planned (phase 3)</td><td>Yes</td></tr>
-      <tr><td>Configuration</td><td class="yes">Typed, human-readable YAML</td><td>Config directives</td></tr>
-      <tr><td>Maturity</td><td>MVP v0.1.0</td><td>Mature, production</td></tr>
+      <tr><td>RASP (root/emulator/debug/hook)</td><td class="yes">Java detectors + native .so</td><td>Extensive</td></tr>
+      <tr><td>Native anti-Frida / anti-debug</td><td class="yes">Yes — C++/JNI (.so)</td><td>Yes</td></tr>
+      <tr><td>Anti-tamper / repackaging</td><td class="yes">Yes — un-hookable native signature verification (reads v2 signing block)</td><td>Yes</td></tr>
+      <tr><td>Control-flow obfuscation</td><td class="yes">Yes — opaque predicates + junk branches</td><td>Yes (+ virtualization)</td></tr>
+      <tr><td>White-box cryptography</td><td class="yes">White-box AES-128 (T-boxes)</td><td>Yes</td></tr>
+      <tr><td>Integrated re-signing</td><td class="no">No — sign with your own apksigner (by design)</td><td>Yes</td></tr>
+      <tr><td>Configuration</td><td class="yes">Typed, human-readable YAML (config-driven protect-apk)</td><td>Config directives</td></tr>
+      <tr><td>Maturity</td><td>Verified on real POS hardware (PAX, Verifone); pre-1.0</td><td>Mature, production</td></tr>
     </tbody>
   </table>
   <p style="color:var(--muted);font-size:14px">Comparison compiled by the DexShield project; DexGuard is a trademark of Guardsquare. Feature availability reflects public documentation and may change.</p>
@@ -117,10 +124,10 @@
   </ul>
   <h2>When to stay on DexGuard</h2>
   <ul>
-    <li>You require battle-tested <strong>control-flow obfuscation, code virtualization or white-box crypto</strong> today.</li>
-    <li>You need commercial support and SLAs for a production app under active threat.</li>
+    <li>You require battle-tested <strong>code virtualization</strong> or commercial <strong>SLAs</strong> for a production app under active threat.</li>
+    <li>You need integrated signing and a fully managed toolchain out of the box.</li>
   </ul>
-  <p>DexShield is honest about its stage: it is an MVP that nails the fundamentals and is growing. The roadmap (control-flow obfuscation, class/asset encryption, white-box) is public.</p>
+  <p>DexShield now covers the full DexGuard feature spectrum — code, component, resource and manifest obfuscation, DEX-level string encryption, and a native RASP with un-hookable anti-tamper — with every DEX-level transform verified installing and running real APKs on PAX and Verifone POS terminals. It is honest about its stage: pre-1.0, open, and auditable.</p>
   <a class="btn" href="https://github.com/garibayivan/DexShield">⭐ DexShield on GitHub</a>
 </section>
 
