@@ -18,8 +18,10 @@ obfuscation:
       - "com.myapp.api.**"
       - "com.myapp.model.**"
   strings:
-    enabled: false           # (fase 1, próximo)
+    enabled: true            # cifra literales String con AES-256
     algorithm: aes-256
+    excludes:
+      - "com.myapp.debug.**"
 
 # --- Secciones de fases futuras (aún no implementadas) ---
 encryption:

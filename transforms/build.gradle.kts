@@ -5,6 +5,7 @@ plugins {
 
 dependencies {
     api(project(":core"))
+    api(project(":crypto"))
     api("org.ow2.asm:asm:9.5")
     api("org.ow2.asm:asm-tree:9.5")
     api("org.ow2.asm:asm-commons:9.5")

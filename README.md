@@ -16,11 +16,12 @@ pipeline extensible.
 
 - ✅ **Config YAML tipada y validada** — nada de directivas crípticas.
 - ✅ **Ofuscación de nombres** de clases, métodos y campos (con reglas `keep`).
+- ✅ **Encriptación de strings** AES-256 con runtime de descifrado autoinyectado.
 - ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
 - ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
 - ✅ **CLI** con subcomandos (`protect`, `analyze`, `validate`).
 - ✅ **Preserva recursos** (assets, META-INF) sin tocarlos.
-- ✅ **Tests unitarios y de integración** end-to-end.
+- ✅ **Tests unitarios y de integración** end-to-end (incluida ejecución real del bytecode protegido).
 
 ## Arquitectura
 
@@ -62,6 +63,9 @@ obfuscation:
     fields: true
     keep:
       - "com.myapp.api.**"
+  strings:
+    enabled: true
+    algorithm: aes-256
 ```
 
 ### API programática (Kotlin)

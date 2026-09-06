@@ -5,12 +5,14 @@ import com.dexshield.core.config.DexShieldConfig
 import com.dexshield.core.config.NameObfuscationConfig
 import com.dexshield.core.config.ObfuscationConfig
 import com.dexshield.core.config.ProjectConfig
+import com.dexshield.core.config.StringObfuscationConfig
 import io.kotest.core.spec.style.StringSpec
 import io.kotest.matchers.booleans.shouldBeTrue
 import io.kotest.matchers.shouldBe
 import io.kotest.matchers.string.shouldContain
 import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
+import java.net.URLClassLoader
 import java.nio.file.Files
 import java.util.jar.JarEntry
 import java.util.jar.JarFile
@@ -23,6 +25,17 @@ private fun sampleClass(name: String): ByteArray {
         visitCode(); visitVarInsn(Opcodes.ALOAD, 0)
         visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
         visitInsn(Opcodes.RETURN); visitMaxs(1, 1); visitEnd()
+    }
+    cw.visitEnd()
+    return cw.toByteArray()
+}
+
+/** Clase con `reveal()` estático que devuelve una constante String. */
+private fun revealClass(internalName: String, secret: String): ByteArray {
+    val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES)
+    cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, internalName, null, "java/lang/Object", null)
+    cw.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "reveal", "()Ljava/lang/String;", null, null).apply {
+        visitCode(); visitLdcInsn(secret); visitInsn(Opcodes.ARETURN); visitMaxs(1, 0); visitEnd()
     }
     cw.visitEnd()
     return cw.toByteArray()
@@ -85,5 +98,48 @@ class DexShieldIntegrationTest : StringSpec({
         // Las clases de salida son bytecode válido recargable.
         val reloaded = ClassPool.fromJar(outputJar.absolutePath)
         reloaded.size shouldBe 2
+    }
+
+    "pipeline completo (ofuscación + cifrado) produce un JAR ejecutable" {
+        val tmp = Files.createTempDirectory("dexshield-e2e")
+        val inputJar = tmp.resolve("app.jar").toFile()
+        val outputJar = tmp.resolve("app-protected.jar").toFile()
+
+        // Clase con un secreto; la mantenemos en 'keep' para invocarla por nombre.
+        JarOutputStream(inputJar.outputStream()).use { jos ->
+            jos.putNextEntry(JarEntry("com/example/Secret.class"))
+            jos.write(revealClass("com/example/Secret", "TOP_SECRET")); jos.closeEntry()
+        }
+
+        val config = DexShieldConfig(
+            project = ProjectConfig("e2e"),
+            obfuscation = ObfuscationConfig(
+                enabled = true,
+                names = NameObfuscationConfig(keep = listOf("com.example.**")),
+                strings = StringObfuscationConfig(enabled = true)
+            )
+        )
+
+        DexShield.fromConfig(config).protect(inputJar, outputJar)
+
+        // El JAR de salida contiene la clase (nombre preservado) + el runtime.
+        val entries = JarFile(outputJar).use { it.entries().asSequence().map { e -> e.name }.toSet() }
+        entries.contains("com/example/Secret.class").shouldBeTrue()
+        entries.contains("com/dexshield/runtime/StringRuntime.class").shouldBeTrue()
+
+        // El literal cifrado no aparece en claro en el JAR.
+        val secretEntryBytes = JarFile(outputJar).use { jar ->
+            jar.getInputStream(jar.getEntry("com/example/Secret.class")).readBytes()
+        }
+        String(secretEntryBytes, Charsets.ISO_8859_1).contains("TOP_SECRET") shouldBe false
+
+        // Ejecutar el JAR de verdad: reveal() debe descifrar y devolver el secreto.
+        // Parent = platform loader para forzar el uso de las clases del JAR
+        // (y no las del classpath de test), conservando acceso a javax.crypto.
+        URLClassLoader(arrayOf(outputJar.toURI().toURL()), ClassLoader.getPlatformClassLoader()).use { loader ->
+            val cls = loader.loadClass("com.example.Secret")
+            val result = cls.getMethod("reveal").invoke(null)
+            result shouldBe "TOP_SECRET"
+        }
     }
 })
