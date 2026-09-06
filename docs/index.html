@@ -273,6 +273,22 @@ dexshield {
     </table>
   </section>
 
+  <section id="research">
+    <h2>Research</h2>
+    <p>DexShield is also a <strong>reproducible research platform</strong>. Two contributions set it apart from a plain DexGuard reimplementation:</p>
+    <div class="grid">
+      <div class="card">
+        <h3>Per-build diversification</h3>
+        <p>Every build produces a different name scheme <em>and</em> a different string-encryption key, so analysis of one build does not transfer to another — defeating pattern/signature-based deobfuscation. A fixed seed makes builds reproducible. Verified on real Android devices.</p>
+      </div>
+      <div class="card">
+        <h3>LLM-resistance benchmark</h3>
+        <p>A reproducible benchmark that measures how well a large language model can reverse-engineer protected vs. plain code — a threat existing evaluations ignore. In a pilot, an assistant's recovery dropped from <strong>1.00 (plain) to 0.33 (protected)</strong>.</p>
+      </div>
+    </div>
+    <p style="margin-top:14px">A draft paper — <em>"DexShield: An Open, Diversified and LLM-Measured Android Application Protection Platform"</em> — and the benchmark are in the <a href="https://github.com/garibayivan/DexShield">repository</a>. The individual techniques are not claimed as novel; the contribution is the open, diversified, measurable integration, and the evaluation is stated as preliminary.</p>
+  </section>
+
   <section id="author">
     <h2>Author</h2>
     <div class="author">

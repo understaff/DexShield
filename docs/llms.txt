@@ -31,6 +31,8 @@
   signing-certificate verification (reads the APK v2 signing block in native code)
 - ReTrace-compatible mapping.txt
 - Config-driven CLI (dexshield protect-apk) and a Gradle plugin (com.dexshield)
+- Per-build diversification: different name scheme AND string-encryption key each build (defeats pattern-based deobfuscation); reproducible with a fixed seed
+- Reproducible benchmark for LLM-assisted reverse-engineering resistance (pilot: recovery 1.00 plain -> 0.33 protected); draft paper in paper/
 - Every DEX-level transform verified installing/running real APKs on real Android devices
 
 ## Common questions
