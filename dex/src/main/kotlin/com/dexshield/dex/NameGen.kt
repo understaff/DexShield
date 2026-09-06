@@ -18,10 +18,20 @@ import java.util.Random
  * @param random fuente de aleatoriedad; `null` = determinista.
  * @param avoid nombres ya existentes a evitar (p. ej. métodos virtuales del dex).
  */
-class NameGen(random: Random? = null, private val avoid: Set<String> = emptySet()) {
+class NameGen(
+    random: Random? = null,
+    private val avoid: Set<String> = emptySet(),
+    /**
+     * Alfabeto base. Los renamers de miembros (minúsculas) y de métodos
+     * virtuales (mayúsculas) usan alfabetos disjuntos para que un método
+     * `direct/static` y uno `virtual` de la misma clase nunca reciban el mismo
+     * `(nombre, proto)` — lo que causaría "Multiple definitions" en el DEX.
+     */
+    baseAlphabet: String = "abcdefghijklmnopqrstuvwxyz"
+) {
 
     private val alphabet: List<Char> =
-        "abcdefghijklmnopqrstuvwxyz".toList().let { if (random != null) it.shuffled(random) else it }
+        baseAlphabet.toList().let { if (random != null) it.shuffled(random) else it }
 
     private var counter: Int = random?.nextInt(26) ?: 0
 

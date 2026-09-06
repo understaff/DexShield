@@ -60,7 +60,10 @@ class DexMemberRenamer(
         val master = seed?.let { java.util.Random(it) }
         for (cls in dex.classes) {
             if (keep(descriptorToName(cls.type))) continue
-            val gen = NameGen(master?.let { java.util.Random(it.nextLong()) })
+            // Evita nombres de miembro ya presentes (p.ej. métodos kept) para no
+            // colisionar con ellos al renombrar.
+            val existing = (cls.methods.map { it.name } + cls.fields.map { it.name }).toHashSet()
+            val gen = NameGen(master?.let { java.util.Random(it.nextLong()) }, existing)
             for (m in cls.methods) {
                 if (!shouldRename(m)) continue
                 val newName = gen.next()
