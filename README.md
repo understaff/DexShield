@@ -111,9 +111,9 @@ DexShield.fromConfig(File("dexshield.yml"))
 
 ## Limitaciones conocidas
 
-- **Cifrado de strings**: cubre literales `LDC` (argumentos, campos, claves,
-  endpoints). NO cubre literales dentro de concatenaciones `"a" + x + "b"`,
-  que javac compila como `invokedynamic` — pendiente para una fase posterior.
+- **Cifrado de strings**: cubre literales `LDC` y también los literales dentro
+  de concatenaciones `"a" + x + "b"` (que javac compila como `invokedynamic`
+  `StringConcatFactory`), reescribiéndolas a `StringBuilder`.
 - **Clave embebida**: AES-256/ECB con la clave en el artefacto; frustra el
   análisis estático, no a un atacante con depurador (endurecimiento en fase 3).
 
