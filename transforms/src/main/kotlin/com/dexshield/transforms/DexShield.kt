@@ -7,6 +7,7 @@ import com.dexshield.core.pipeline.Pipeline
 import com.dexshield.transforms.encryption.StringEncryptor
 import com.dexshield.transforms.obfuscation.MappingWriter
 import com.dexshield.transforms.obfuscation.NameObfuscator
+import com.dexshield.transforms.rasp.RaspInjector
 import org.apache.logging.log4j.LogManager
 import java.io.File
 
@@ -29,6 +30,7 @@ class DexShield(private val config: DexShieldConfig) {
     private val log = LogManager.getLogger(DexShield::class.java)
     private val nameObfuscator = NameObfuscator()
     private val stringEncryptor = StringEncryptor()
+    private val raspInjector = RaspInjector()
 
     /** Ejecuta el pipeline sobre [input] y produce [output]. */
     fun protect(input: File, output: File, mappingFile: File? = null) {
@@ -40,7 +42,7 @@ class DexShield(private val config: DexShieldConfig) {
         val pipeline = Pipeline(config)
             .register(nameObfuscator)
             .register(stringEncryptor)
-        // Fase 2+: aquí se registrarán RaspInjector, etc.
+            .register(raspInjector)
 
         val result = pipeline.execute(pool)
 

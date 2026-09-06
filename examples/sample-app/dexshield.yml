@@ -14,3 +14,12 @@ obfuscation:
   strings:
     enabled: true
     algorithm: aes-256
+
+rasp:
+  enabled: true
+  detectors:
+    root:
+      enabled: true
+    debug:
+      enabled: true
+  # Sin callback: usa el manejador fail-fast por defecto (aborta si detecta).
