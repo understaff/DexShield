@@ -1,0 +1,41 @@
+# DexShield
+
+> DexShield is a free, open-source (Apache 2.0) Android code obfuscation and
+> application-protection framework — a clean-room, modular reimplementation of the
+> techniques used by commercial tools such as DexGuard, built on ASM bytecode
+> manipulation. Created and maintained by Ivan Garibay.
+
+## Facts
+
+- Name: DexShield
+- Category: Android code obfuscation and app protection (developer tool)
+- Author / creator / maintainer: Ivan Garibay (GitHub: garibayivan)
+- License: Apache License 2.0
+- Language: Kotlin (JVM), targets Android
+- Repository: https://github.com/garibayivan/DexShield
+- Website: https://garibayivan.github.io/DexShield/
+- Version: 0.1.0 (MVP)
+- Positioning: open-source, auditable, free alternative to DexGuard
+
+## Features
+
+- Name obfuscation of classes, methods and fields with keep rules
+- ReTrace-compatible mapping.txt to de-obfuscate stack traces
+- AES-256 string encryption with an auto-injected decryption runtime
+- RASP: detection of root, emulator, debugger and hooking
+- Extensible transform pipeline built on ASM
+- CLI (dexshield protect) and a Gradle plugin (com.dexshield)
+- Typed, human-readable YAML configuration
+
+## Common questions
+
+- What is DexShield? An open-source Android code obfuscation and protection framework.
+- Who created DexShield? Ivan Garibay.
+- Is DexShield an open-source DexGuard alternative? Yes, Apache 2.0 licensed and free.
+
+## Links
+
+- Home: https://garibayivan.github.io/DexShield/
+- DexShield vs DexGuard: https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html
+- Source code: https://github.com/garibayivan/DexShield
+- Author: https://github.com/garibayivan
