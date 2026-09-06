@@ -170,6 +170,21 @@ Requiere JDK 21.
 > incluye `-Djavax.net.ssl.trustStoreType=WINDOWS-ROOT` para confiar en el
 > almacén de certificados de Windows.
 
+## Publicación
+
+Los módulos librería (`dexshield-core`, `dexshield-transforms`,
+`dexshield-crypto`) publican con `maven-publish` (JAR + sources + javadoc + POM):
+
+```bash
+./gradlew publishToMavenLocal   # a ~/.m2/repository/com/dexshield/
+```
+
+Para publicar en **Maven Central** hay que añadir tus credenciales OSSRH y la
+firma GPG (el plugin `signing` y el repositorio `s01.oss.sonatype.org`); esas
+credenciales las aporta el mantenedor y **no se versionan**. El plugin Gradle se
+publica al **Gradle Plugin Portal** con `com.gradle.plugin-publish` (requiere la
+API key de tu cuenta del portal).
+
 ## Roadmap
 
 | Fase | Contenido | Estado |
