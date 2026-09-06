@@ -1,0 +1,34 @@
+cff-version: 1.2.0
+title: "DexShield: open-source Android code obfuscation and protection framework"
+message: "If you use DexShield in your research or product, please cite it."
+type: software
+authors:
+  - given-names: Ivan
+    family-names: Garibay
+    alias: garibayivan
+    website: "https://github.com/garibayivan"
+repository-code: "https://github.com/garibayivan/DexShield"
+url: "https://garibayivan.github.io/DexShield/"
+abstract: >-
+  DexShield is a clean-room, open-source Android code obfuscation and protection
+  framework — a modular, documented reimplementation of the techniques used by
+  commercial tools such as DexGuard. Built on top of ASM bytecode manipulation,
+  it provides name obfuscation, AES-256 string encryption, RASP (root / emulator
+  / debugger / hook detection), a ReTrace-compatible mapping file, a CLI and a
+  Gradle plugin, all driven by a typed, human-readable YAML configuration.
+keywords:
+  - android
+  - obfuscation
+  - code-protection
+  - dexguard
+  - proguard-alternative
+  - asm
+  - bytecode
+  - string-encryption
+  - rasp
+  - app-security
+  - apk-protection
+  - kotlin
+license: Apache-2.0
+version: 0.1.0
+date-released: "2026-09-05"
