@@ -4,6 +4,7 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.types.long
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
@@ -271,6 +272,8 @@ class ProtectApkCommand : CliktCommand(
         help = "Inyecta el RASP nativo (.so) y la llamada en <FQN>.onCreate")
     private val raspSignature by option("--rasp-signature",
         help = "SHA-256 (hex) del cert de firma esperado; verificación nativa anti-tamper")
+    private val seed by option("--seed",
+        help = "Semilla de diversificación (reproducible); por defecto aleatoria por build").long()
     private val obfuscateResources by option("--obfuscate-resources",
         help = "Ofusca los nombres en resources.arsc (IDs intactos)").flag()
     private val resourceKeep by option("--resource-keep", help = "Nombre de recurso a preservar (repetible)").multiple()
@@ -294,7 +297,8 @@ class ProtectApkCommand : CliktCommand(
             raspSignatureSha256 = raspSignature ?: base.raspSignatureSha256,
             obfuscateResources = base.obfuscateResources || obfuscateResources,
             resourceKeep = (base.resourceKeep + resourceKeep).distinct(),
-            keep = (base.keep + keep).distinct()
+            keep = (base.keep + keep).distinct(),
+            seed = seed ?: base.seed
         )
         val r = com.dexshield.dex.ApkProtector.protect(input, output, opts)
         val s = r.stats

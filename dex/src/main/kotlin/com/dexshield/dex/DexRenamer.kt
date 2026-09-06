@@ -31,7 +31,9 @@ class DexRenamer(
      */
     private val keep: (String) -> Boolean = ::defaultKeep,
     /** Paquete destino de los nombres ofuscados. */
-    private val obfuscatedPackage: String = "o"
+    private val obfuscatedPackage: String = "o",
+    /** Semilla de diversificación; `null` = nombres deterministas. */
+    private val seed: Long? = null
 ) {
 
     /** Resultado: DEX renombrado + mapping antiguo→nuevo (nombres binarios). */
@@ -70,13 +72,16 @@ class DexRenamer(
             val (pkg, simple) = splitDescriptor(descriptor)
             takenPerPackage.getOrPut(pkg) { HashSet() }.apply { if (keep(descriptorToName(descriptor))) add(simple) }
         }
-        val genPerPackage = HashMap<String, NameSequence>()
+        val master = seed?.let { java.util.Random(it) }
+        val genPerPackage = HashMap<String, NameGen>()
         for (descriptor in defined.sorted()) {
             val binary = descriptorToName(descriptor)
             if (keep(binary)) continue
             val (pkg, _) = splitDescriptor(descriptor)
             val taken = takenPerPackage.getOrPut(pkg) { HashSet() }
-            val gen = genPerPackage.getOrPut(pkg) { NameSequence() }
+            val gen = genPerPackage.getOrPut(pkg) {
+                NameGen(master?.let { java.util.Random(it.nextLong()) })
+            }
             var newSimple: String
             do { newSimple = gen.next() } while (newSimple in taken)
             taken.add(newSimple)
@@ -113,20 +118,6 @@ class DexRenamer(
         return map[type] ?: type
     }
 
-    /** Genera `a`, `b`, …, `z`, `aa`, `ab`, … (identificadores válidos). */
-    private class NameSequence {
-        private var counter = 0
-        private val alphabet = "abcdefghijklmnopqrstuvwxyz"
-        fun next(): String {
-            var n = counter++
-            val sb = StringBuilder()
-            do {
-                sb.append(alphabet[n % 26])
-                n = n / 26 - 1
-            } while (n >= 0)
-            return sb.reverse().toString()
-        }
-    }
 
     companion object {
         /** Siempre conservado: `R`/`R$*`/`BuildConfig` (referenciados por recursos). */
@@ -157,7 +148,8 @@ class DexRenamer(
         fun withKeepPatterns(
             patterns: List<String>,
             obfuscatedPackage: String = "o",
-            keepComponents: Boolean = true
+            keepComponents: Boolean = true,
+            seed: Long? = null
         ): DexRenamer {
             val exact = patterns.filterNot { it.endsWith("**") }.toSet()
             val prefixes = patterns.filter { it.endsWith("**") }.map { it.removeSuffix("**").removeSuffix(".") }
@@ -168,7 +160,8 @@ class DexRenamer(
                         name in exact ||
                         prefixes.any { name == it || name.startsWith("$it.") }
                 },
-                obfuscatedPackage = obfuscatedPackage
+                obfuscatedPackage = obfuscatedPackage,
+                seed = seed
             )
         }
     }

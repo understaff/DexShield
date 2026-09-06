@@ -35,7 +35,9 @@ class DexMemberRenamer(
     /** keep: recibe el nombre binario de la clase; true = no tocar sus miembros. */
     private val keep: (String) -> Boolean = { false },
     /** Nombres de miembro a conservar globalmente (reflexión `getMethod`/`getField`). */
-    private val keepMemberNames: Set<String> = emptySet()
+    private val keepMemberNames: Set<String> = emptySet(),
+    /** Semilla de diversificación; `null` = nombres deterministas. */
+    private val seed: Long? = null
 ) {
 
     data class Result(
@@ -55,9 +57,10 @@ class DexMemberRenamer(
         val fieldNameMap = HashMap<String, String>()     // fieldKey  -> newName
         val readable = LinkedHashMap<String, String>()   // legible para reporte
 
+        val master = seed?.let { java.util.Random(it) }
         for (cls in dex.classes) {
             if (keep(descriptorToName(cls.type))) continue
-            val gen = MemberNameSequence()
+            val gen = NameGen(master?.let { java.util.Random(it.nextLong()) })
             for (m in cls.methods) {
                 if (!shouldRename(m)) continue
                 val newName = gen.next()
@@ -139,15 +142,4 @@ class DexMemberRenamer(
     private fun proto(params: List<CharSequence>, ret: String): String =
         "(" + params.joinToString("") { it.toString() } + ")" + ret
 
-    /** Genera `a`,`b`,…,`z`,`aa`,… para nombres de método por clase. */
-    private class MemberNameSequence {
-        private var counter = 0
-        private val a = "abcdefghijklmnopqrstuvwxyz"
-        fun next(): String {
-            var n = counter++
-            val sb = StringBuilder()
-            do { sb.append(a[n % 26]); n = n / 26 - 1 } while (n >= 0)
-            return sb.reverse().toString()
-        }
-    }
 }

@@ -112,19 +112,12 @@ object ArscFile {
         a[p + 2] = ((v shr 16) and 0xFF).toByte(); a[p + 3] = ((v shr 24) and 0xFF).toByte()
     }
 
-    /** Renombrado agresivo a nombres cortos (`a`,`b`,…), con [keep] opcional. */
-    fun obfuscate(bytes: ByteArray, keep: Set<String> = emptySet()): ByteArray {
-        var counter = 0
-        val alphabet = "abcdefghijklmnopqrstuvwxyz"
+    /** Renombrado agresivo a nombres cortos (`a`,`b`,…), con [keep] y [seed] opcionales. */
+    fun obfuscate(bytes: ByteArray, keep: Set<String> = emptySet(), seed: Long? = null): ByteArray {
+        val gen = NameGen(seed?.let { java.util.Random(it) })
         val map = HashMap<String, String>()
-        fun gen(): String {
-            var n = counter++
-            val sb = StringBuilder()
-            do { sb.append(alphabet[n % 26]); n = n / 26 - 1 } while (n >= 0)
-            return sb.reverse().toString()
-        }
         return rewriteKeys(bytes) { name ->
-            if (name in keep) name else map.getOrPut(name) { gen() }
+            if (name in keep) name else map.getOrPut(name) { gen.next() }
         }
     }
 }

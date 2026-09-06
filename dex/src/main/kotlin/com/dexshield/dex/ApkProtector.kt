@@ -58,7 +58,14 @@ object ApkProtector {
         /** Nombres de recurso a preservar (p. ej. accedidos por `getIdentifier`). */
         val resourceKeep: List<String> = emptyList(),
         /** Clases/patrones a excluir del renombrado (FQN o prefijo `**`). */
-        val keep: List<String> = emptyList()
+        val keep: List<String> = emptyList(),
+        /**
+         * Semilla de **diversificación por build**: con `null` cada compilación
+         * usa una semilla aleatoria y produce nombres distintos (rompe la
+         * des-ofuscación basada en patrones/firmas); con un valor fijo el build
+         * es reproducible (útil para depurar o comparar).
+         */
+        val seed: Long? = null
     )
 
     data class Stats(
@@ -85,6 +92,9 @@ object ApkProtector {
         var stringsEncrypted = 0
         var dexIndex = 0
 
+        // Diversificación por build: semilla aleatoria si no se fijó.
+        val buildSeed = options.seed ?: java.util.Random().nextLong()
+
         // keep base + (auto reflection/JNI, calculado por-dex más abajo).
         var autoKeep = emptySet<String>()
         var autoKeepMembers = emptySet<String>()
@@ -102,6 +112,8 @@ object ApkProtector {
         val apkResult = ApkRewriter.rewriteDex(input, dexOutput) { original ->
             var bytes = original
             val pkg = if (dexIndex == 0) "o" else "o$dexIndex"
+            // Semilla distinta por dex (evita colisiones de nombres en multidex).
+            val dexSeed = buildSeed + dexIndex
             dexIndex++
 
             // Reflection/JNI-aware: clases + nombres de miembro a conservar.
@@ -115,7 +127,8 @@ object ApkProtector {
 
             if (options.renameClasses) {
                 val r = DexRenamer.withKeepPatterns(
-                    options.keep + autoKeep, obfuscatedPackage = pkg, keepComponents = !options.renameComponents
+                    options.keep + autoKeep, obfuscatedPackage = pkg,
+                    keepComponents = !options.renameComponents, seed = dexSeed
                 ).rename(bytes)
                 bytes = r.dexBytes
                 mapping.putAll(r.mapping)
@@ -123,13 +136,13 @@ object ApkProtector {
                 classesRenamed += r.mapping.size
             }
             if (options.renameMembers) {
-                val r = DexMemberRenamer(keep = memberKeep, keepMemberNames = autoKeepMembers).rename(bytes)
+                val r = DexMemberRenamer(keep = memberKeep, keepMemberNames = autoKeepMembers, seed = dexSeed).rename(bytes)
                 bytes = r.dexBytes
                 mapping.putAll(r.mapping)
                 membersRenamed += r.renamed
             }
             if (options.renameVirtual) {
-                val r = DexVirtualRenamer(keep = memberKeep, keepMemberNames = autoKeepMembers).rename(bytes)
+                val r = DexVirtualRenamer(keep = memberKeep, keepMemberNames = autoKeepMembers, seed = dexSeed).rename(bytes)
                 bytes = r.dexBytes
                 mapping.putAll(r.mapping)
                 virtualsRenamed += r.renamed
@@ -168,7 +181,7 @@ object ApkProtector {
         if (options.obfuscateResources) {
             passes.add { i, o ->
                 ApkRewriter.rewriteNamedEntry(i, o, "resources.arsc") { arsc ->
-                    ArscFile.obfuscate(arsc, options.resourceKeep.toSet())
+                    ArscFile.obfuscate(arsc, options.resourceKeep.toSet(), seed = buildSeed)
                 }
             }
         }
