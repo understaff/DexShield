@@ -132,6 +132,19 @@ Requiere JDK 21.
 | 4 | Plugin SDK | ⬜ Planeado |
 | 5 | Producción, docs, releases | ⬜ Planeado |
 
+## Hecho en México 🇲🇽, para el mundo
+
+DexShield se cocina en México con la misma técnica que un buen mole: **muchas
+capas**, paciencia, y un secreto muy bien guardado (cifrado con AES-256, faltaba
+más). Ofuscamos tu código con más vueltas que una glorieta del Periférico un
+lunes a las 8 a.m.
+
+> — Oiga, ¿y este APK por qué no se deja descompilar?
+> — Ah, es que trae DexShield. Está más protegido que la receta de la salsa de la abuela. 🌮🔐
+
+Si un ingeniero inverso logra desofuscar esto sin el `mapping.txt`, le invitamos
+unos tacos al pastor. 🎉 *(oferta no válida los martes: son de canasta)*
+
 ## Licencia
 
 Apache License 2.0 — ver [LICENSE](LICENSE).
