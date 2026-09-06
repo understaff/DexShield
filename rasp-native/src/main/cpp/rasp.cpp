@@ -89,12 +89,34 @@ static void sha_final(Sha256* c, uint8_t out[32]) {
     sha_update(c, lb, 8);
     for (int i = 0; i < 8; i++) { out[i*4]=c->s[i]>>24; out[i*4+1]=c->s[i]>>16; out[i*4+2]=c->s[i]>>8; out[i*4+3]=c->s[i]; }
 }
+static void sha256_raw(const uint8_t* data, size_t n, uint8_t out[32]) {
+    Sha256 c; sha_init(&c); sha_update(&c, data, n); sha_final(&c, out);
+}
 static void sha256_hex(const uint8_t* data, size_t n, char hex[65]) {
-    Sha256 c; sha_init(&c); sha_update(&c, data, n);
-    uint8_t d[32]; sha_final(&c, d);
+    uint8_t d[32]; sha256_raw(data, n, d);
     static const char* H = "0123456789abcdef";
     for (int i = 0; i < 32; i++) { hex[i*2] = H[d[i]>>4]; hex[i*2+1] = H[d[i]&0xF]; }
     hex[64] = '\0';
+}
+
+// Secreto compartido con la capa Java (RaspBoot.ATTEST_K) para la atestación
+// mutua reto-respuesta. Un hook/reemplazo genérico del .so (p.ej. Frida
+// forzando detect()=0) no puede responder correctamente a un nonce aleatorio
+// sin conocer esta clave y el algoritmo.
+static const uint8_t ATTEST_K[16] = {
+    0x9e, 0x3f, 0x77, 0xc1, 0x24, 0xab, 0x58, 0x06,
+    0xd2, 0x1b, 0x4f, 0x90, 0x83, 0x6c, 0xe5, 0x11
+};
+
+// respuesta = primeros 8 bytes (LE) de SHA-256(ATTEST_K || nonce_LE).
+static int64_t attest_response(int64_t nonce) {
+    uint8_t buf[24];
+    for (int i = 0; i < 16; i++) buf[i] = ATTEST_K[i];
+    for (int i = 0; i < 8; i++) buf[16 + i] = (uint8_t)((uint64_t) nonce >> (i * 8));
+    uint8_t d[32]; sha256_raw(buf, 24, d);
+    int64_t r = 0;
+    for (int i = 0; i < 8; i++) r |= ((int64_t)(d[i] & 0xFF)) << (i * 8);
+    return r;
 }
 
 // ------------------------- lectura del certificado de firma v2 -------------------------
@@ -294,6 +316,11 @@ Java_com_dexshield_rasp_NativeRasp_isFridaPresent(JNIEnv*, jclass) {
 JNIEXPORT jboolean JNICALL
 Java_com_dexshield_rasp_NativeRasp_isRepackaged(JNIEnv*, jclass) {
     return is_repackaged() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jlong JNICALL
+Java_com_dexshield_rasp_NativeRasp_challenge(JNIEnv*, jclass, jlong nonce) {
+    return (jlong) attest_response(nonce);
 }
 
 JNIEXPORT jstring JNICALL

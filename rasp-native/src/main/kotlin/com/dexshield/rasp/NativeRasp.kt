@@ -43,6 +43,9 @@ object NativeRasp {
     /** ¿Se detecta Frida / instrumentación dinámica? */
     external fun isFridaPresent(): Boolean
 
+    /** Reto de atestación: respuesta keyed al [nonce] (verificable por la capa Java). */
+    external fun challenge(nonce: Long): Long
+
     /** Cadena de versión del `.so` (smoke test de carga/JNI). */
     external fun version(): String
 }
