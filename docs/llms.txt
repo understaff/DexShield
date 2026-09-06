@@ -38,4 +38,5 @@
 - Home: https://garibayivan.github.io/DexShield/
 - DexShield vs DexGuard: https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html
 - Source code: https://github.com/garibayivan/DexShield
-- Author: https://github.com/garibayivan
+- Author (GitHub): https://github.com/garibayivan
+- Author (LinkedIn): https://www.linkedin.com/in/edgar-ivan-garibay-ruiz-176b8328/
