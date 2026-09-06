@@ -56,3 +56,6 @@ local.properties
 *.jks
 *.keystore
 *.p12
+
+# Gradle wrapper: el JAR SÍ debe versionarse (lo necesita el CI y quien clone).
+!gradle/wrapper/gradle-wrapper.jar

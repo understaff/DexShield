@@ -1,5 +1,9 @@
 # DexShield
 
+[![CI](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml/badge.svg)](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml)
+[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-purple.svg)](https://kotlinlang.org)
+
 **Framework open-source de protección y ofuscación de código Android.**
 
 DexShield es una reimplementación limpia, modular y documentada de las técnicas
