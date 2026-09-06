@@ -52,17 +52,19 @@ class NameObfuscator : Transform {
         log.info("Planificados {} renombramientos", remapMap.size)
 
         // --- Fase 2: aplicación con ClassRemapper ---
+        // TODAS las clases pasan por el remapper, incluidas las 'keep': aunque
+        // su propio nombre no esté en remapMap (no se renombran), sus
+        // REFERENCIAS a clases renombradas sí deben reescribirse. Saltarse las
+        // keep dejaría referencias colgando (NoClassDefFoundError en runtime).
         val remapper = SimpleRemapper(remapMap)
         val remapped = mutableListOf<ProgramClass>()
 
         for (programClass in pool.getAllClasses().toList()) {
-            if (programClass.keep) {
-                remapped.add(programClass)
-                continue
-            }
             val newNode = ClassNode()
             programClass.node.accept(ClassRemapper(newNode, remapper))
-            remapped.add(ProgramClass(newNode))
+            val newClass = ProgramClass(newNode)
+            newClass.keep = programClass.keep
+            remapped.add(newClass)
         }
 
         // Reconstruir el pool con las clases remapeadas.

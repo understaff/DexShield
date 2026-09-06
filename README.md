@@ -68,12 +68,37 @@ obfuscation:
     algorithm: aes-256
 ```
 
+### Gradle plugin
+
+```kotlin
+plugins { id("com.dexshield") }
+
+dexshield {
+    configFile.set(file("dexshield.yml"))
+    inputJar.set(tasks.named<Jar>("jar").flatMap { it.archiveFile })
+    outputJar.set(layout.buildDirectory.file("protected/app-protected.jar"))
+}
+tasks.named("dexshieldProtect") { dependsOn("jar") }
+```
+
+Luego: `./gradlew dexshieldProtect`. Hay un ejemplo ejecutable en
+[`examples/sample-app`](examples/sample-app) (usa `includeBuild` para tomar el
+plugin sin publicarlo).
+
 ### API programática (Kotlin)
 
 ```kotlin
 DexShield.fromConfig(File("dexshield.yml"))
     .protect(File("app.jar"), File("app-protected.jar"))
 ```
+
+## Limitaciones conocidas
+
+- **Cifrado de strings**: cubre literales `LDC` (argumentos, campos, claves,
+  endpoints). NO cubre literales dentro de concatenaciones `"a" + x + "b"`,
+  que javac compila como `invokedynamic` — pendiente para una fase posterior.
+- **Clave embebida**: AES-256/ECB con la clave en el artefacto; frustra el
+  análisis estático, no a un atacante con depurador (endurecimiento en fase 3).
 
 ## Compilar
 

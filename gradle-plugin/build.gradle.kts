@@ -9,6 +9,8 @@ dependencies {
     implementation(gradleApi())
 
     testImplementation("io.kotest:kotest-runner-junit5:5.7.0")
+    testImplementation("io.kotest:kotest-assertions-core:5.7.0")
+    testImplementation("org.ow2.asm:asm:9.5")
     testImplementation(gradleTestKit())
 }
 

@@ -96,6 +96,30 @@ class NameObfuscatorTest : StringSpec({
         obf.isEnabled(disabled).shouldBeFalse()
     }
 
+    "una clase keep actualiza sus referencias a clases renombradas (regresión)" {
+        // App (keep) tiene un campo de tipo Helper (no-keep, será renombrada).
+        val cwApp = org.objectweb.asm.ClassWriter(0)
+        cwApp.visit(org.objectweb.asm.Opcodes.V1_8, org.objectweb.asm.Opcodes.ACC_PUBLIC,
+            "com/example/App", null, "java/lang/Object", null)
+        cwApp.visitField(org.objectweb.asm.Opcodes.ACC_PRIVATE, "helper",
+            "Lcom/example/Helper;", null, null).visitEnd()
+        cwApp.visitEnd()
+
+        val pool = ClassPool()
+        pool.addClass(cwApp.toByteArray())
+        pool.addClass(simpleClass("com/example/Helper"))
+
+        val result = NameObfuscator().apply(pool, config(keep = listOf("com.example.App")))
+
+        // App conserva su nombre.
+        val app = result.getClass("com/example/App").shouldNotBeNull()
+        // Helper fue renombrada.
+        result.getClass("com/example/Helper") shouldBe null
+        // El campo de App ahora apunta al nuevo nombre de Helper, no al viejo.
+        val fieldDesc = app.node.fields.first { it.name == "helper" }.desc
+        fieldDesc shouldBe "Lcom/example/a;"
+    }
+
     "el bytecode resultante es válido y recargable" {
         val pool = ClassPool()
         pool.addClass(simpleClass("com/example/MyClass"))

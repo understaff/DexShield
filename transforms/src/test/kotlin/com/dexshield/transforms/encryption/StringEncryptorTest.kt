@@ -106,4 +106,42 @@ class StringEncryptorTest : StringSpec({
         val disabled = DexShieldConfig(project = ProjectConfig("t"))
         encryptor.isEnabled(disabled) shouldBe false
     }
+
+    // Documenta la limitación conocida: los literales dentro de un
+    // invokedynamic (StringConcatFactory) NO se cifran. Si algún día se
+    // implementa el soporte, este test debe actualizarse.
+    "LIMITACIÓN: no cifra literales dentro de invokedynamic concat" {
+        // Método con concatenación: javac lo compilaría con invokedynamic,
+        // pero aquí emitimos el patrón equivalente con un InvokeDynamicInsnNode
+        // cuyo recipe lleva el literal, para verificar que el encryptor no lo toca.
+        val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES)
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_PUBLIC, "com/example/Concat", null, "java/lang/Object", null)
+        val handle = org.objectweb.asm.Handle(
+            Opcodes.H_INVOKESTATIC,
+            "java/lang/invoke/StringConcatFactory",
+            "makeConcatWithConstants",
+            "(Ljava/lang/invoke/MethodHandles\$Lookup;Ljava/lang/String;" +
+                "Ljava/lang/invoke/MethodType;Ljava/lang/String;[Ljava/lang/Object;)" +
+                "Ljava/lang/invoke/CallSite;",
+            false
+        )
+        cw.visitMethod(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, "build", "()Ljava/lang/String;", null, null).apply {
+            visitCode()
+            // recipe con el literal "RECIPE_LITERAL" embebido
+            visitInvokeDynamicInsn("makeConcatWithConstants", "()Ljava/lang/String;", handle, "RECIPE_LITERAL")
+            visitInsn(Opcodes.ARETURN)
+            visitMaxs(1, 0)
+            visitEnd()
+        }
+        cw.visitEnd()
+
+        val pool = ClassPool()
+        pool.addClass(cw.toByteArray())
+
+        StringEncryptor().apply(pool, stringEncryptionConfig())
+
+        // El literal del recipe sobrevive (limitación documentada).
+        val bytes = pool.toBytecode(pool.getClass("com/example/Concat")!!)
+        String(bytes, Charsets.ISO_8859_1).contains("RECIPE_LITERAL") shouldBe true
+    }
 })

@@ -28,6 +28,15 @@ import org.objectweb.asm.tree.MethodInsnNode
  * Debe ejecutarse DESPUÉS de la ofuscación de nombres: así el runtime (que se
  * añade al final con su nombre fijo) queda intacto y las llamadas inyectadas
  * lo resuelven correctamente.
+ *
+ * LIMITACIÓN CONOCIDA (roadmap): solo cifra constantes que aparecen como
+ * instrucción `LDC`. Los literales dentro de una concatenación
+ * (`"a" + x + "b"`) los compila javac (Java 9+) como `invokedynamic`
+ * StringConcatFactory, donde las partes literales viajan en el *recipe* del
+ * bootstrap y NO como `LDC` — por lo que sobreviven sin cifrar. Cubrir ese
+ * caso requiere reescribir el `invokedynamic` (pendiente para una fase
+ * posterior). Los literales completos pasados como argumento, campos String,
+ * claves, endpoints, etc. sí se cifran.
  */
 class StringEncryptor : Transform {
 

@@ -1,0 +1,16 @@
+project:
+  name: sample-app
+  version: 1.0.0
+
+obfuscation:
+  enabled: true
+  names:
+    classes: true
+    methods: true
+    fields: true
+    keep:
+      # Mantener App para poder ejecutarla por su nombre (tiene main).
+      - "com.sample.App"
+  strings:
+    enabled: true
+    algorithm: aes-256
