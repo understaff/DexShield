@@ -26,6 +26,7 @@ pipeline extensible.
 - ✅ **Encriptación de strings** AES-256 con runtime de descifrado autoinyectado.
 - ✅ **Ofuscación de flujo de control** — predicados opacos con ramas junk que complican el análisis estático sin alterar el comportamiento.
 - ✅ **Encriptación de assets** — recursos cifrados (AES-256) con `getResourceAsStream` reescrito para descifrar de forma transparente en runtime.
+- ✅ **Encriptación de clases** (opt-in) — bytecode cifrado a recurso `.dxenc` + `EncryptedClassLoader` que descifra en runtime.
 - ✅ **RASP** — inyección de detectores (root, emulador, debugger, hook) con callback configurable o fail-fast.
 - ✅ **mapping.txt** compatible con ReTrace para de-ofuscar stack traces.
 - ✅ **Pipeline extensible** — añade transformaciones implementando una interfaz.
@@ -123,6 +124,10 @@ DexShield.fromConfig(File("dexshield.yml"))
 - **Cifrado de strings**: cubre literales `LDC` y también los literales dentro
   de concatenaciones `"a" + x + "b"` (que javac compila como `invokedynamic`
   `StringConcatFactory`), reescribiéndolas a `StringBuilder`.
+- **Cifrado de clases**: no es transparente todavia — las clases cifradas se
+  cargan con el `EncryptedClassLoader`, que hay que instalar en el arranque de la
+  app (la instalación automática, dependiente de plataforma, es un paso futuro).
+  Por eso es opt-in por patrón y no debe cifrar el punto de entrada.
 - **Clave embebida**: AES-256/ECB con la clave en el artefacto; frustra el
   análisis estático, no a un atacante con depurador (endurecimiento en fase 3).
 
@@ -144,7 +149,7 @@ Requiere JDK 21.
 |------|-----------|--------|
 | 1 | Ofuscación de nombres + strings, CLI, Gradle plugin | ✅ MVP funcional |
 | 2 | RASP (root/emulator/hook detection), runtime AAR | 🔶 Detectores JVM listos; AAR/nativo pendiente |
-| 3 | Control-flow obfuscation, class/asset encryption, white-box | 🔶 Control-flow y cifrado de assets listos; cifrado de clases y white-box pendientes |
+| 3 | Control-flow obfuscation, class/asset encryption, white-box | 🔶 Control-flow, cifrado de assets y de clases listos; white-box pendiente |
 | 4 | Plugin SDK | ⬜ Planeado |
 | 5 | Producción, docs, releases | ⬜ Planeado |
 

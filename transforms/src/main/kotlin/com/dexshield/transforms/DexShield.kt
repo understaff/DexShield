@@ -5,6 +5,7 @@ import com.dexshield.core.config.DexShieldConfig
 import com.dexshield.core.io.JarIO
 import com.dexshield.core.pipeline.Pipeline
 import com.dexshield.transforms.encryption.AssetEncryptor
+import com.dexshield.transforms.encryption.ClassEncryptor
 import com.dexshield.transforms.encryption.StringEncryptor
 import com.dexshield.transforms.obfuscation.ControlFlowObfuscator
 import com.dexshield.transforms.obfuscation.MappingWriter
@@ -34,6 +35,7 @@ class DexShield(private val config: DexShieldConfig) {
     private val stringEncryptor = StringEncryptor()
     private val controlFlowObfuscator = ControlFlowObfuscator()
     private val assetEncryptor = AssetEncryptor()
+    private val classEncryptor = ClassEncryptor()
     private val raspInjector = RaspInjector()
 
     /** Ejecuta el pipeline sobre [input] y produce [output]. */
@@ -49,6 +51,7 @@ class DexShield(private val config: DexShieldConfig) {
             .register(controlFlowObfuscator)
             .register(assetEncryptor)
             .register(raspInjector)
+            .register(classEncryptor)
 
         val result = pipeline.execute(pool)
 

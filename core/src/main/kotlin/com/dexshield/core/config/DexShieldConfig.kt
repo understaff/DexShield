@@ -56,7 +56,7 @@ data class StringObfuscationConfig(
 )
 
 data class EncryptionConfig(
-    val classes: FeatureToggle = FeatureToggle(),
+    val classes: PatternFeature = PatternFeature(),
     val assets: PatternFeature = PatternFeature(),
     val natives: PatternFeature = PatternFeature()
 )
