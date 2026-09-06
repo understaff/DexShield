@@ -31,7 +31,7 @@
   signing-certificate verification (reads the APK v2 signing block in native code)
 - ReTrace-compatible mapping.txt
 - Config-driven CLI (dexshield protect-apk) and a Gradle plugin (com.dexshield)
-- Every DEX-level transform verified installing/running real APKs on PAX and Verifone POS terminals
+- Every DEX-level transform verified installing/running real APKs on real Android devices
 
 ## Common questions
 

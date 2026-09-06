@@ -42,7 +42,7 @@
       "applicationCategory": "DeveloperApplication",
       "applicationSubCategory": "Android code obfuscation and app protection",
       "operatingSystem": "Android, JVM",
-      "description": "DexShield is a free, open-source Android code obfuscation and application protection framework — a clean-room, modular reimplementation of the techniques used by commercial tools such as DexGuard. It operates on two levels: a JVM bytecode pipeline (ASM) and a DEX backend (dexlib2) that rewrites the final classes.dex, binary AndroidManifest.xml and resources.arsc of a built APK. It provides full name obfuscation (classes, private/static members, virtual methods, and manifest components), DEX-level AES-256 string encryption, resource-name obfuscation with intact IDs, strip-debug, reflection/JNI-aware keep, a native C++/JNI RASP (anti-debug, anti-Frida, and un-hookable signing-certificate verification), a ReTrace-compatible mapping file, and a config-driven CLI plus a Gradle plugin. Every DEX-level transform is verified installing and running real APKs on PAX and Verifone POS terminals.",
+      "description": "DexShield is a free, open-source Android code obfuscation and application protection framework — a clean-room, modular reimplementation of the techniques used by commercial tools such as DexGuard. It operates on two levels: a JVM bytecode pipeline (ASM) and a DEX backend (dexlib2) that rewrites the final classes.dex, binary AndroidManifest.xml and resources.arsc of a built APK. It provides full name obfuscation (classes, private/static members, virtual methods, and manifest components), DEX-level AES-256 string encryption, resource-name obfuscation with intact IDs, strip-debug, reflection/JNI-aware keep, a native C++/JNI RASP (anti-debug, anti-Frida, and un-hookable signing-certificate verification), a ReTrace-compatible mapping file, and a config-driven CLI plus a Gradle plugin. Every DEX-level transform is verified installing and running real APKs on real Android devices.",
       "url": "https://garibayivan.github.io/DexShield/",
       "codeRepository": "https://github.com/garibayivan/DexShield",
       "softwareVersion": "0.2.0",
@@ -70,8 +70,8 @@
       "@id": "https://garibayivan.github.io/DexShield/#author",
       "name": "Ivan Garibay",
       "alternateName": ["Iván Garibay", "Edgar Ivan Garibay Ruiz"],
-      "jobTitle": "Payment Solutions Developer & Android Security Engineer",
-      "description": "Creator and maintainer of DexShield. Developer of payment solutions for POS terminals (Verifone, PAX, Newland, Ingenico), author of the ControlPos TMS and ISO 8583 transactional switches, specialized in Android POS, reverse engineering of SDKs and payment app security.",
+      "jobTitle": "Android Security Engineer & Software Developer",
+      "description": "Creator and maintainer of DexShield. Android developer and application-security engineer, specialized in reverse engineering of SDKs and mobile app hardening.",
       "url": "https://github.com/garibayivan",
       "sameAs": [
         "https://github.com/garibayivan",
@@ -101,7 +101,7 @@
           "name": "Who created DexShield?",
           "acceptedAnswer": {
             "@type": "Answer",
-            "text": "DexShield was created and is maintained by Ivan Garibay, a payment-solutions and Android security developer, author of the ControlPos TMS."
+            "text": "DexShield was created and is maintained by Ivan Garibay, an Android developer and application-security engineer."
           }
         },
         {
@@ -206,7 +206,7 @@
 
   <section id="features">
     <h2>Features</h2>
-    <p style="color:var(--muted);margin-top:-4px">Every DEX-level transform below is verified <strong>installing and running real APKs on hardware</strong> — a PAX P630 and a Verifone M450 POS terminal.</p>
+    <p style="color:var(--muted);margin-top:-4px">Every DEX-level transform below is verified <strong>installing and running real APKs on real Android devices</strong>.</p>
     <div class="grid">
       <div class="card">
         <h3>Full name obfuscation</h3>
@@ -267,7 +267,7 @@ dexshield {
         <tr><td>1</td><td>Name + string obfuscation, CLI, Gradle plugin</td><td>✅ Done</td></tr>
         <tr><td>2</td><td>RASP + native <code>.so</code> (anti-debug, anti-Frida, signature verification)</td><td>✅ Done, verified on hardware</td></tr>
         <tr><td>3</td><td>Control-flow, class/asset encryption, white-box AES</td><td>✅ Done</td></tr>
-        <tr><td>4</td><td>DEX backend: names, components, resources, strings, strip-debug, reflection-aware keep, config-driven <code>protect-apk</code></td><td>✅ Done, verified on POS terminals</td></tr>
+        <tr><td>4</td><td>DEX backend: names, components, resources, strings, strip-debug, reflection-aware keep, config-driven <code>protect-apk</code></td><td>✅ Done, verified on real Android devices</td></tr>
         <tr><td>5</td><td>Polish: integrated re-signing, native AAR, more detectors, releases</td><td>🔶 In progress</td></tr>
       </tbody>
     </table>
@@ -276,7 +276,7 @@ dexshield {
   <section id="author">
     <h2>Author</h2>
     <div class="author">
-      <p><strong>DexShield</strong> was created and is maintained by <strong>Ivan Garibay</strong> — a developer of payment solutions for POS terminals (Verifone, PAX, Newland, Ingenico), author of the <strong>ControlPos</strong> TMS and ISO 8583 transactional switches, specialized in Android POS, reverse engineering of SDKs and payment-app security.</p>
+      <p><strong>DexShield</strong> was created and is maintained by <strong>Ivan Garibay</strong> — an Android developer and application-security engineer, specialized in reverse engineering of SDKs and mobile app hardening.</p>
       <p>🔗 <a href="https://github.com/garibayivan">github.com/garibayivan</a></p>
     </div>
   </section>

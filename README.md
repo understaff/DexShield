@@ -17,8 +17,8 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 (post-D8/R8), plus a native `.so` RASP.
 
 > Every DEX-backend transformation in this README has been verified **running on
-> real hardware** — installed and executed on a **PAX P630** and a **Verifone
-> M450** POS terminal, not just in unit tests.
+> real hardware** — installed and executed on real Android devices, not just in
+> unit tests.
 
 ---
 
@@ -273,7 +273,7 @@ Portal via `com.gradle.plugin-publish`.
 | 1 | Name + string obfuscation, CLI, Gradle plugin | ✅ Done |
 | 2 | RASP (root/emulator/hook/tamper) + native `.so` (anti-debug, anti-Frida, signature verification) | ✅ Done, verified on real hardware |
 | 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
-| 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on POS terminals |
+| 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
 | 5 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
 
 ---
@@ -293,12 +293,12 @@ tacos al pastor are on us. 🎉 *(offer void on Tuesdays)*
 
 ## Author
 
-**DexShield** was created and is maintained by **Ivan Garibay** — payment-solutions
-developer for POS terminals (Verifone, PAX, Newland, Ingenico), author of the
-**ControlPos** TMS, ISO 8583 transaction switches and payment SDKs.
+**DexShield** was created and is maintained by **Ivan Garibay** — an Android
+developer and application-security engineer, focused on reverse engineering of
+SDKs and mobile app hardening.
 
 - 👤 Ivan Garibay · ControlPos
-- 🛠️ Focus: Android POS, SDK reverse engineering, payment-app security
+- 🛠️ Focus: Android app hardening, SDK reverse engineering, mobile security
 - 📦 Project: DexShield — open-source Android code protection and obfuscation
 
 > If you use DexShield in your project, a ⭐ on the repo is appreciated.
