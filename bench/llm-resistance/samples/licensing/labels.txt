@@ -1,0 +1,1 @@
+LicenseValidator|isPremiumUnlocked|computeExpectedKey|SECRET_SALT

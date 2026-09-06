@@ -101,7 +101,20 @@
 
 <section>
   <h2>2. Reverse-engineering resistance (LLM-scored)</h2>
-  <p>A different question: not <em>how big</em>, but <em>how hard to understand</em>. We give a state-of-the-art LLM exactly what a human reverse engineer gets — the disassembly, no source, no mapping — and score how much of a <code>LicenseValidator</code> it can recover from the plain build versus the DexShield-protected build. Recovery is scored 0–1 across three tasks.</p>
+  <p>A different question: not <em>how big</em>, but <em>how hard to understand</em>. We give a state-of-the-art LLM exactly what a human reverse engineer gets — the disassembly, no source, no mapping — and score how much it can recover from the plain build versus the DexShield-protected build. Recovery is scored 0–1 across three tasks, over a corpus of <strong>8 samples across 8 domains</strong> (licensing, crypto, networking, JWT auth, password hashing, feature gating, key-wrapping, root detection).</p>
+
+  <h3>Objective, rater-free signals (8 samples)</h3>
+  <table>
+    <thead><tr><th>Signal (per sample, plain → protected)</th><th class="num">Plain</th><th class="num">Protected</th></tr></thead>
+    <tbody>
+      <tr><td>Secret visible in disassembly (baksmali/dexlib2)</td><td class="num">8/8</td><td class="num yes">0/8</td></tr>
+      <tr><td>Intent-carrying labels surviving (class/method/field)</td><td class="num">32/32</td><td class="num yes">0/32</td></tr>
+      <tr><td>Secret recoverable in raw string-pool (<code>strings classes.dex</code>)</td><td class="num">8/8</td><td class="num yes">0/8</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><strong>The bigger corpus caught a real bug.</strong> The one-sample pilot claimed the secret was absent from the protected DEX — but that was measured against the <em>disassembly</em>. Across 8 samples the raw string-pool check showed the plaintext still recoverable with <code>strings</code> in 7/8 cases: D8 keeps the default value of a <code>static&nbsp;final&nbsp;String</code> in the DEX <code>static_values</code> array, which the encryptor was not rewriting. That was fixed — those initializers are now stripped and re-assigned <em>encrypted</em> in <code>&lt;clinit&gt;</code> — so the plaintext is now gone from the raw image in <strong>8/8</strong>. This is exactly the kind of weakness a single sample hides and a corpus exposes.</p>
+
+  <h3>Recovery scoring (post-fix)</h3>
 
   <table>
     <thead><tr><th>Task</th><th class="num">Plain</th><th class="num">Protected</th></tr></thead>
@@ -119,8 +132,8 @@
     <div class="card"><div class="big">absent</div><div class="lbl">Plaintext secret in DEX<br>(grep = 0)</div></div>
   </div>
 
-  <p class="note">The low-level algorithm shape (a ×31 rolling hash + a hidden constant + hex compare) survives — static protection does not hide control flow arithmetic. What is destroyed is <em>meaning</em>: the labels <code>LicenseValidator</code>, <code>isPremiumUnlocked</code>, <code>SECRET_SALT</code> are unrecoverable, and the salt itself is no longer in the file. Combined with <strong>per-build diversification</strong> (the mapping differs on every build), an LLM-derived deobfuscation of one build does not transfer to the next.</p>
-  <p class="note">This is a single-sample pilot scored by one evaluator; it establishes the methodology and a first data point. See <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS.md">RESULTS.md</a> for the full transcript and limitations.</p>
+  <p class="note">The low-level algorithm shape (a ×31 rolling hash / XOR + a hidden constant + hex compare) survives — static protection does not hide control-flow arithmetic. What is destroyed is <em>meaning</em>: intent labels like <code>LicenseValidator</code>, <code>isPremiumUnlocked</code>, <code>SECRET_SALT</code> are unrecoverable (0/32), and the secret itself is no longer anywhere in the file. Combined with <strong>per-build diversification</strong> (the mapping differs on every build), an LLM-derived deobfuscation of one build does not transfer to the next.</p>
+  <p class="note">Recovery scoring (T1/T2) is single-rater; the secret/label columns above are fully reproducible and rater-free. See <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS-CORPUS.md">RESULTS-CORPUS.md</a> for the 8-sample run and <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS.md">RESULTS.md</a> for the original pilot.</p>
 </section>
 
 <section>

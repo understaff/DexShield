@@ -1,0 +1,1 @@
+RootDetector|isDeviceRooted|allowSensitiveOp|SU_PATH

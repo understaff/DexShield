@@ -55,3 +55,12 @@ deobfuscation of one build does not transfer to another.
 This is a single-sample pilot scored by one evaluator; see the limitations in
 `README.md`. It establishes the methodology and a first data point; the paper
 version runs a larger corpus across an independent panel of LLMs.
+
+> **Correction (see `RESULTS-CORPUS.md`).** The T3 note above ("The plaintext is
+> **absent** from the DEX, verified: `grep` = 0") measured the **disassembly**,
+> not the DEX bytes. At the time of this pilot the secret *was* still recoverable
+> with `strings classes.dex`, because D8 keeps the default value of a
+> `static final String` in the DEX `static_values` array and the encryptor only
+> rewrote `const-string` uses. The 8-sample corpus surfaced this; it has since
+> been fixed (static-string initializers are re-assigned encrypted in `<clinit>`),
+> and the plaintext is now genuinely absent from the raw image in 8/8 samples.

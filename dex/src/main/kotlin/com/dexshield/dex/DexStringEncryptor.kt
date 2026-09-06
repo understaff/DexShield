@@ -3,17 +3,24 @@ package com.dexshield.dex
 import org.jf.dexlib2.Opcode
 import org.jf.dexlib2.Opcodes
 import org.jf.dexlib2.builder.MutableMethodImplementation
+import org.jf.dexlib2.AccessFlags
+import org.jf.dexlib2.builder.instruction.BuilderInstruction10x
 import org.jf.dexlib2.builder.instruction.BuilderInstruction11x
+import org.jf.dexlib2.builder.instruction.BuilderInstruction21c
 import org.jf.dexlib2.builder.instruction.BuilderInstruction31c
 import org.jf.dexlib2.builder.instruction.BuilderInstruction35c
 import org.jf.dexlib2.dexbacked.DexBackedDexFile
 import org.jf.dexlib2.iface.ClassDef
+import org.jf.dexlib2.iface.Field
 import org.jf.dexlib2.iface.instruction.OneRegisterInstruction
 import org.jf.dexlib2.iface.instruction.ReferenceInstruction
 import org.jf.dexlib2.iface.reference.StringReference
+import org.jf.dexlib2.iface.value.StringEncodedValue
 import org.jf.dexlib2.immutable.ImmutableClassDef
 import org.jf.dexlib2.immutable.ImmutableDexFile
+import org.jf.dexlib2.immutable.ImmutableField
 import org.jf.dexlib2.immutable.ImmutableMethod
+import org.jf.dexlib2.immutable.reference.ImmutableFieldReference
 import org.jf.dexlib2.immutable.reference.ImmutableMethodReference
 import org.jf.dexlib2.immutable.reference.ImmutableStringReference
 import org.jf.dexlib2.writer.io.MemoryDataStore
@@ -97,10 +104,35 @@ object DexStringEncryptor {
                     )
                 )
             }
+
+            // Campos `static final String` con valor por defecto: D8 deja el
+            // plaintext en el array de `static_values` (recuperable con `strings`
+            // aunque el uso inlineado en código ya esté cifrado). Se les quita el
+            // valor por defecto y se reasignan cifrados en <clinit>.
+            val staticStrings = cls.fields.filter {
+                val iv = it.initialValue
+                it.accessFlags and AccessFlags.STATIC.value != 0 &&
+                    iv is StringEncodedValue && iv.value.isNotEmpty()
+            }.map { it.name to (it.initialValue as StringEncodedValue).value }
+
+            val newFields: Iterable<Field> = if (staticStrings.isEmpty()) cls.fields else {
+                val moved = staticStrings.map { it.first }.toSet()
+                cls.fields.map { f ->
+                    if (f.name in moved) ImmutableField(
+                        f.definingClass, f.name, f.type, f.accessFlags,
+                        null, f.annotations, f.hiddenApiRestrictions
+                    ) else ImmutableField.of(f)
+                }
+            }
+            if (staticStrings.isNotEmpty()) {
+                mergeStaticStringInit(cls.type, newMethods, staticStrings)
+                encrypted += staticStrings.size
+            }
+
             outClasses.add(
                 ImmutableClassDef(
                     cls.type, cls.accessFlags, cls.superclass, cls.interfaces,
-                    cls.sourceFile, cls.annotations, cls.fields, newMethods
+                    cls.sourceFile, cls.annotations, newFields, newMethods
                 )
             )
         }
@@ -147,6 +179,48 @@ object DexStringEncryptor {
             enc++
         }
         return enc to skip
+    }
+
+    /**
+     * Reasigna en `<clinit>` los [staticStrings] (`name` → `plaintext`) de la
+     * clase [classType] con su valor **cifrado**, descifrado en runtime vía
+     * `dexrt.S->d`. Fusiona con el `<clinit>` existente (prepend) o crea uno
+     * nuevo. Usa el registro `v0`. Muta [methods] in situ.
+     */
+    private fun mergeStaticStringInit(
+        classType: String,
+        methods: MutableList<ImmutableMethod>,
+        staticStrings: List<Pair<String, String>>
+    ) {
+        val existingIdx = methods.indexOfFirst { it.name == "<clinit>" }
+        val base: MutableMethodImplementation =
+            if (existingIdx >= 0) {
+                val cur = methods[existingIdx].implementation
+                if (cur != null && cur.registerCount >= 1) MutableMethodImplementation(cur)
+                else MutableMethodImplementation(1)
+            } else MutableMethodImplementation(1)
+
+        // Prepend, en orden, las asignaciones cifradas (índices crecientes).
+        var at = 0
+        for ((name, plain) in staticStrings) {
+            val fieldRef = ImmutableFieldReference(classType, name, STRING_DESC)
+            base.addInstruction(at++, BuilderInstruction31c(
+                Opcode.CONST_STRING_JUMBO, 0, ImmutableStringReference(encryptString(plain))))
+            base.addInstruction(at++, BuilderInstruction35c(
+                Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, decryptRef))
+            base.addInstruction(at++, BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0))
+            base.addInstruction(at++, BuilderInstruction21c(Opcode.SPUT_OBJECT, 0, fieldRef))
+        }
+
+        // <clinit> nuevo: cerrar con return-void (el existente ya lo trae).
+        if (existingIdx < 0) base.addInstruction(BuilderInstruction10x(Opcode.RETURN_VOID))
+
+        val clinit = ImmutableMethod(
+            classType, "<clinit>", emptyList(), "V",
+            AccessFlags.STATIC.value or AccessFlags.CONSTRUCTOR.value,
+            null, null, base
+        )
+        if (existingIdx >= 0) methods[existingIdx] = clinit else methods.add(clinit)
     }
 
     /** AES-256/ECB/PKCS5 + Base64 (sin saltos de línea), espejo de `dexrt.S.d`. */

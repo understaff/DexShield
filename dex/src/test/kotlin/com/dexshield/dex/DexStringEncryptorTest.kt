@@ -60,7 +60,25 @@ class DexStringEncryptorTest : StringSpec({
         // 2 originales + runtime dexrt.S
         parsed.classes.size shouldBe 3
     }
+
+    "el plaintext no persiste en los bytes crudos del DEX (string-pool)" {
+        // Garantía de imagen estática: `strings classes.dex` no debe revelar el
+        // literal, ni siquiera como valor por defecto de un `static final String`.
+        val plain = "secreto-DEX-fixture".toByteArray(Charsets.UTF_8)
+        val result = DexStringEncryptor.encrypt(fixture())
+        result.dexBytes.indexOfSub(plain) shouldBe -1
+    }
 })
+
+/** Primer índice de [needle] en el receptor, o -1. */
+private fun ByteArray.indexOfSub(needle: ByteArray): Int {
+    if (needle.isEmpty() || needle.size > size) return -1
+    outer@ for (i in 0..size - needle.size) {
+        for (j in needle.indices) if (this[i + j] != needle[j]) continue@outer
+        return i
+    }
+    return -1
+}
 
 /** Matcher: alguna cadena de la lista, descifrada, es igual a [plain]. */
 private infix fun List<String>.shouldContainCipherThatDecrypts(plain: String) {
