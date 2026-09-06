@@ -38,6 +38,67 @@ class ClassPool {
 
     fun getClass(name: String): ProgramClass? = classes[name]
 
+    /**
+     * Ancestro común (interno-nombre ASM) de [type1] y [type2] resolviendo la
+     * jerarquía contra este pool, con [fallback] (p.ej. el `ClassWriter` del
+     * classloader) para tipos que no están en el pool. Devuelve el ancestro
+     * **real** — no solo `Object` — necesario para stack-map frames correctos
+     * con `COMPUTE_FRAMES`.
+     */
+    internal fun commonSuperClass(
+        type1: String,
+        type2: String,
+        fallback: (String, String) -> String = { _, _ -> "java/lang/Object" }
+    ): String {
+        if (type1 == type2) return type1
+        if (getClass(type1) == null || getClass(type2) == null) {
+            return try {
+                fallback(type1, type2)
+            } catch (_: Exception) {
+                "java/lang/Object"
+            }
+        }
+        if (isAssignable(type1, type2)) return type1 // type2 <: type1
+        if (isAssignable(type2, type1)) return type2 // type1 <: type2
+        var t = superOf(getClass(type1)!!)
+        val seen = HashSet<String>()
+        while (t != null && seen.add(t)) {
+            if (isAssignable(t, type2)) return t
+            t = getClass(t)?.let { superOf(it) } ?: superViaLoader(t)
+        }
+        return "java/lang/Object"
+    }
+
+    /** Superclase de [c]; `Object` para interfaces, `null` en la raíz. */
+    private fun superOf(c: ProgramClass): String? =
+        if (c.isInterface()) "java/lang/Object" else c.superName
+
+    /** Superclase de [type] vía classloader (para clases fuera del pool). */
+    private fun superViaLoader(type: String): String? = try {
+        Class.forName(type.replace('/', '.'), false, javaClass.classLoader)
+            .superclass?.name?.replace('.', '/')
+    } catch (_: Throwable) {
+        null
+    }
+
+    /** ¿[sub] es asignable a [sup] (`sup` es super/igual de `sub`)? */
+    private fun isAssignable(sup: String, sub: String): Boolean {
+        if (sup == "java/lang/Object") return true
+        var t: String? = sub
+        val seen = HashSet<String>()
+        while (t != null && seen.add(t)) {
+            if (t == sup) return true
+            val pc = getClass(t)
+            if (pc != null) {
+                if (pc.interfaces.any { isAssignable(sup, it) }) return true
+                t = superOf(pc)
+            } else {
+                t = superViaLoader(t)
+            }
+        }
+        return false
+    }
+
     fun getAllClasses(): Collection<ProgramClass> = classes.values
 
     fun removeClass(name: String) {
@@ -125,20 +186,6 @@ private class DexShieldClassWriter(
     flags: Int
 ) : ClassWriter(flags) {
 
-    override fun getCommonSuperClass(type1: String, type2: String): String {
-        // Búsqueda simple sobre el pool; cae en Object si no puede resolver.
-        // Una implementación completa recorrería la jerarquía de supers.
-        if (type1 == type2) return type1
-        val c1 = pool.getClass(type1)
-        val c2 = pool.getClass(type2)
-        if (c1 == null || c2 == null) {
-            return try {
-                super.getCommonSuperClass(type1, type2)
-            } catch (_: Exception) {
-                "java/lang/Object"
-            }
-        }
-        // TODO(fase-1): recorrer superName/interfaces del pool para el ancestro real.
-        return "java/lang/Object"
-    }
+    override fun getCommonSuperClass(type1: String, type2: String): String =
+        pool.commonSuperClass(type1, type2) { a, b -> super.getCommonSuperClass(a, b) }
 }
