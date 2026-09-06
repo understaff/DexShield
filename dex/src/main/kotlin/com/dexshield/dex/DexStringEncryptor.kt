@@ -54,13 +54,32 @@ object DexStringEncryptor {
     private const val RUNTIME_METHOD = "d"
     private const val STRING_DESC = "Ljava/lang/String;"
 
-    /** Clave AES-256 espejo de la del runtime `dexrt.S.K`. */
-    private val KEY = byteArrayOf(
+    /**
+     * Clave AES-256 **por defecto**, espejo de la horneada en el runtime
+     * `stringrt.dex` (`dexrt.S.K`). Es un fallback fijo; en producción se pasa
+     * una clave **derivada del seed** (única por build) vía [deriveKey], que
+     * además se hornea en el runtime al inyectarlo (ver [loadRuntimeClass]).
+     */
+    private val DEFAULT_KEY = byteArrayOf(
         0x44, 0x65, 0x78, 0x53, 0x68, 0x69, 0x65, 0x6c,
         0x64, 0x2d, 0x64, 0x65, 0x78, 0x2d, 0x73, 0x74,
         0x72, 0x69, 0x6e, 0x67, 0x2d, 0x6b, 0x65, 0x79,
         0x2d, 0x33, 0x32, 0x62, 0x2d, 0x41, 0x45, 0x53
     )
+
+    /**
+     * Deriva una clave AES-256 determinista a partir del [seed] de build:
+     * `SHA-256(seed_le_8bytes || "dexshield-dex-string-key")`. Con seed aleatorio
+     * por build la clave difiere en cada build (un descifrador de un build no
+     * sirve para otro); con seed fijo es reproducible.
+     */
+    fun deriveKey(seed: Long): ByteArray {
+        val md = java.security.MessageDigest.getInstance("SHA-256")
+        val s = ByteArray(8) { ((seed ushr (it * 8)) and 0xFF).toByte() }
+        md.update(s)
+        md.update("dexshield-dex-string-key".toByteArray(Charsets.US_ASCII))
+        return md.digest() // 32 bytes = AES-256
+    }
 
     /** Resultado de la encriptación DEX. */
     data class Result(val dexBytes: ByteArray, val encrypted: Int, val skipped: Int)
@@ -74,7 +93,13 @@ object DexStringEncryptor {
      * cifra los `const-string` de esos métodos (`clase->nombre(proto)ret`) —
      * ofuscación dirigida cost-aware. Con nulo, cifra todo.
      */
-    fun encrypt(input: ByteArray, apiLevel: Int? = null, onlyMethods: Set<String>? = null): Result {
+    fun encrypt(
+        input: ByteArray,
+        apiLevel: Int? = null,
+        onlyMethods: Set<String>? = null,
+        aesKey: ByteArray = DEFAULT_KEY
+    ): Result {
+        require(aesKey.size == 32) { "La clave AES debe ser de 32 bytes (AES-256), no ${aesKey.size}" }
         val opcodes = if (apiLevel != null) Opcodes.forApi(apiLevel) else Opcodes.getDefault()
         val dex = DexBackedDexFile(opcodes, input)
 
@@ -93,7 +118,7 @@ object DexStringEncryptor {
                     continue
                 }
                 val mutable = MutableMethodImplementation(impl)
-                val (enc, skip) = rewriteMethod(mutable)
+                val (enc, skip) = rewriteMethod(mutable, aesKey)
                 encrypted += enc
                 skipped += skip
                 newMethods.add(
@@ -125,7 +150,7 @@ object DexStringEncryptor {
                 }
             }
             if (staticStrings.isNotEmpty()) {
-                mergeStaticStringInit(cls.type, newMethods, staticStrings)
+                mergeStaticStringInit(cls.type, newMethods, staticStrings, aesKey)
                 encrypted += staticStrings.size
             }
 
@@ -137,9 +162,10 @@ object DexStringEncryptor {
             )
         }
 
-        // Inyecta el runtime de descifrado (dexrt.S) si aún no está.
+        // Inyecta el runtime de descifrado (dexrt.S) si aún no está, horneando
+        // la clave de este build (parcheada en el DEX del runtime).
         if (outClasses.none { it.type == RUNTIME_TYPE }) {
-            outClasses.add(loadRuntimeClass(opcodes))
+            outClasses.add(loadRuntimeClass(opcodes, aesKey))
         }
 
         val store = MemoryDataStore()
@@ -152,7 +178,7 @@ object DexStringEncryptor {
      * Procesa de atrás hacia adelante para que las inserciones no invaliden los
      * índices pendientes.
      */
-    private fun rewriteMethod(m: MutableMethodImplementation): Pair<Int, Int> {
+    private fun rewriteMethod(m: MutableMethodImplementation, aesKey: ByteArray): Pair<Int, Int> {
         var enc = 0
         var skip = 0
         // Índices de const-string a reescribir (snapshot).
@@ -166,7 +192,7 @@ object DexStringEncryptor {
         }
         for ((idx, regLit) in targets.sortedByDescending { it.first }) {
             val (reg, literal) = regLit
-            val cipher = encryptString(literal)
+            val cipher = encryptString(literal, aesKey)
             m.replaceInstruction(
                 idx,
                 BuilderInstruction31c(Opcode.CONST_STRING_JUMBO, reg, ImmutableStringReference(cipher))
@@ -190,7 +216,8 @@ object DexStringEncryptor {
     private fun mergeStaticStringInit(
         classType: String,
         methods: MutableList<ImmutableMethod>,
-        staticStrings: List<Pair<String, String>>
+        staticStrings: List<Pair<String, String>>,
+        aesKey: ByteArray
     ) {
         val existingIdx = methods.indexOfFirst { it.name == "<clinit>" }
         val base: MutableMethodImplementation =
@@ -205,7 +232,7 @@ object DexStringEncryptor {
         for ((name, plain) in staticStrings) {
             val fieldRef = ImmutableFieldReference(classType, name, STRING_DESC)
             base.addInstruction(at++, BuilderInstruction31c(
-                Opcode.CONST_STRING_JUMBO, 0, ImmutableStringReference(encryptString(plain))))
+                Opcode.CONST_STRING_JUMBO, 0, ImmutableStringReference(encryptString(plain, aesKey))))
             base.addInstruction(at++, BuilderInstruction35c(
                 Opcode.INVOKE_STATIC, 1, 0, 0, 0, 0, 0, decryptRef))
             base.addInstruction(at++, BuilderInstruction11x(Opcode.MOVE_RESULT_OBJECT, 0))
@@ -224,20 +251,41 @@ object DexStringEncryptor {
     }
 
     /** AES-256/ECB/PKCS5 + Base64 (sin saltos de línea), espejo de `dexrt.S.d`. */
-    fun encryptString(plain: String): String {
+    fun encryptString(plain: String, aesKey: ByteArray = DEFAULT_KEY): String {
         val cipher = Cipher.getInstance("AES/ECB/PKCS5Padding")
-        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(KEY, "AES"))
+        cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(aesKey, "AES"))
         return Base64.getEncoder().encodeToString(cipher.doFinal(plain.toByteArray(Charsets.UTF_8)))
     }
 
-    /** Carga la clase runtime `dexrt.S` desde el DEX embebido `stringrt.dex`. */
-    private fun loadRuntimeClass(opcodes: Opcodes): ClassDef {
+    /**
+     * Carga la clase runtime `dexrt.S` desde el DEX embebido `stringrt.dex`,
+     * horneando [aesKey] en lugar de la clave por defecto. La clave viaja en el
+     * DEX del runtime como 32 bytes ASCII contiguos (el array `K`); se parchean
+     * in situ antes de parsear (mismo tamaño ⇒ offsets estables; dexlib2 no
+     * valida el checksum al leer, y `DexPool` recalcula todo al reescribir).
+     */
+    private fun loadRuntimeClass(opcodes: Opcodes, aesKey: ByteArray = DEFAULT_KEY): ClassDef {
         val bytes = javaClass.getResourceAsStream("/stringrt.dex")
             ?.use { it.readBytes() }
             ?: error("No se encontró el runtime DEX embebido /stringrt.dex")
+        if (!aesKey.contentEquals(DEFAULT_KEY)) {
+            val at = indexOfSub(bytes, DEFAULT_KEY)
+            require(at >= 0) { "No se localizó la clave por defecto en stringrt.dex para parchear" }
+            System.arraycopy(aesKey, 0, bytes, at, aesKey.size)
+        }
         val rt = DexBackedDexFile(opcodes, bytes)
         val cls = rt.classes.firstOrNull { it.type == RUNTIME_TYPE }
             ?: error("El runtime DEX no contiene $RUNTIME_TYPE")
         return ImmutableClassDef.of(cls)
+    }
+
+    /** Primer índice de [needle] en [hay], o -1. */
+    private fun indexOfSub(hay: ByteArray, needle: ByteArray): Int {
+        if (needle.isEmpty() || needle.size > hay.size) return -1
+        outer@ for (i in 0..hay.size - needle.size) {
+            for (j in needle.indices) if (hay[i + j] != needle[j]) continue@outer
+            return i
+        }
+        return -1
     }
 }

@@ -61,6 +61,38 @@ class DexStringEncryptorTest : StringSpec({
         parsed.classes.size shouldBe 3
     }
 
+    "la clave se diversifica por seed: distinto seed ⇒ distinto ciphertext" {
+        val a = DexStringEncryptor.deriveKey(1L)
+        val b = DexStringEncryptor.deriveKey(2L)
+        a.contentEquals(b).shouldBeFalse()
+        a.size shouldBe 32
+        // El mismo literal cifra distinto bajo cada clave de build.
+        val ca = DexStringEncryptor.encryptString("secreto-DEX-fixture", a)
+        val cb = DexStringEncryptor.encryptString("secreto-DEX-fixture", b)
+        (ca == cb).shouldBeFalse()
+        // Mismo seed ⇒ reproducible.
+        DexStringEncryptor.deriveKey(1L).contentEquals(a).shouldBeTrue()
+    }
+
+    "el runtime dexrt.S hornea la clave del build (no la clave por defecto)" {
+        val key = DexStringEncryptor.deriveKey(1234L)
+        val result = DexStringEncryptor.encrypt(fixture(), aesKey = key)
+        // La clave por defecto ya NO está en el DEX: fue parcheada por la del build.
+        val defaultKey = "DexShield-dex-string-key-32b-AES".toByteArray(Charsets.US_ASCII)
+        result.dexBytes.indexOfSub(defaultKey) shouldBe -1
+        // La clave binaria del build quedó horneada en el runtime dexrt.S.
+        (result.dexBytes.indexOfSub(key) >= 0).shouldBeTrue()
+        // Round-trip: algún ciphertext del DEX descifra con la clave del build al
+        // literal esperado (usando exactamente el mismo AES/ECB que el runtime).
+        val dec = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding").apply {
+            init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"))
+        }
+        val decrypted = constStrings(result.dexBytes).mapNotNull {
+            runCatching { String(dec.doFinal(java.util.Base64.getDecoder().decode(it)), Charsets.UTF_8) }.getOrNull()
+        }
+        decrypted.any { it.contains("secreto-DEX-fixture") }.shouldBeTrue()
+    }
+
     "el plaintext no persiste en los bytes crudos del DEX (string-pool)" {
         // Garantía de imagen estática: `strings classes.dex` no debe revelar el
         // literal, ni siquiera como valor por defecto de un `static final String`.
