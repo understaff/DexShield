@@ -43,6 +43,38 @@ adb logcat -d | grep "NativeRasp.detect"        # expect FLAG_HOOK set (maps sig
 #    check at startup; maps_contains_frida() should catch "frida-gadget".
 ```
 
+## Logic validation on real ARM hardware (no root) — DONE
+
+The two detection vectors were validated on a real `armeabi-v7a` device
+(Verifone M450, unrooted) by compiling the exact `maps_contains_frida()` and
+`frida_port_open()` logic into a standalone probe
+([`test/frida_detect_probe.c`](test/frida_detect_probe.c), built with NDK
+r26) and simulating the indicators without root or a real Frida:
+
+```
+[baseline]    maps=0 port=0  -> PASS (no false positive)
+[port-open]   port=1         -> PASS (detected, listener on 127.0.0.1:27042)
+[maps-gadget] maps=1         -> PASS (detected, libfrida-gadget.so mmap'd)
+RESULT: ALL PASS
+```
+
+Build & run:
+
+```bash
+NDK=$ANDROID_SDK/ndk/26.3.11579264
+"$NDK/toolchains/llvm/prebuilt/<host>/bin/armv7a-linux-androideabi21-clang" \
+    -O2 -o rasp_probe rasp-native/test/frida_detect_probe.c
+adb push rasp_probe /data/local/tmp/ && adb shell "chmod 755 /data/local/tmp/rasp_probe && /data/local/tmp/rasp_probe"
+```
+
+Note (learned the hard way): do **not** name the probe binary with "frida" in it —
+its own path shows up in `/proc/self/maps` and the `"frida"` needle then matches
+it, a self-inflicted false positive. Real apps' paths don't contain it.
+
+This validates the **detection logic on real ARM silicon**. It does **not**
+replace the full end-to-end test with a real `frida-server` injecting an agent,
+which needs a rooted device — the procedure below.
+
 ## Pass criteria
 
 | Scenario | Expected `detect()` FLAG_HOOK |

@@ -226,9 +226,13 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
 - **Reflection keep** covers name **literals**; names built dynamically at
   runtime still need an explicit `keep`.
 - **Native RASP** — anti-debug (`TracerPid`) and native signature verification
-  are verified end-to-end on device (a re-signed APK aborts). The anti-Frida
-  port check has been verified positive at the `.so` level; positive detection of
-  a real Frida injection is pending validation with a live `frida-server`.
+  are verified end-to-end on device (a re-signed APK aborts). Both anti-Frida
+  vectors (port 27042 and `/proc/self/maps` gadget/agent signatures) are validated
+  on real `armeabi-v7a` hardware with the indicators simulated — no false positive
+  at baseline, positive on each vector (see
+  [`rasp-native/FRIDA_VALIDATION.md`](rasp-native/FRIDA_VALIDATION.md)). Full
+  end-to-end detection of a live `frida-server` injection still needs a rooted
+  device (procedure documented).
 - **Class encryption** (JVM) is not transparent yet — encrypted classes load via
   `EncryptedClassLoader`, which must be installed at app startup; opt-in by
   pattern, and it must not encrypt the entry point.
