@@ -41,8 +41,11 @@ class ApkProtectorTest : StringSpec({
                 val dexBytes = zip.getInputStream(zip.getEntry("classes.dex")).use { it.readBytes() }
                 val parsed = DexFile.parse(dexBytes)
                 parsed.version shouldBe "035"
-                // runtime de strings inyectado.
-                parsed.classes.any { it.binaryName == "dexrt.S" }.shouldBeTrue()
+                // runtime de strings inyectado, con nombre diversificado por
+                // build (ya no la firma fija dexrt.S): paquete de 1 letra + 6
+                // letras, p.ej. b.pwlrsu.
+                parsed.classes.none { it.binaryName == "dexrt.S" }.shouldBeTrue()
+                parsed.classes.any { Regex("^[a-z]\\.[a-z]{6}$").matches(it.binaryName) }.shouldBeTrue()
             }
         } finally {
             tmp.deleteRecursively()
