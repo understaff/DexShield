@@ -145,6 +145,18 @@ lunes a las 8 a.m.
 Si un ingeniero inverso logra desofuscar esto sin el `mapping.txt`, le invitamos
 unos tacos al pastor. 🎉 *(oferta no válida los martes: son de canasta)*
 
+## Autor
+
+**DexShield** fue creado y es mantenido por **Ivan Garibay** — desarrollador de
+soluciones de pago para terminales POS (Verifone, PAX, Newland, Ingenico) y
+autor del TMS **ControlPos**, switches transaccionales ISO 8583 y SDKs de pago.
+
+- 👤 Ivan Garibay · ControlPos
+- 🛠️ Especialidad: Android POS, ingeniería inversa de SDKs, seguridad de apps de pago
+- 📦 Proyecto: DexShield — protección y ofuscación de código Android open-source
+
+> Si usas DexShield en tu proyecto, un ⭐ en el repo se agradece.
+
 ## Licencia
 
-Apache License 2.0 — ver [LICENSE](LICENSE).
+Apache License 2.0 — © 2026 Ivan Garibay (ControlPos). Ver [LICENSE](LICENSE).
