@@ -155,8 +155,7 @@ object ApkProtector {
             if (options.encryptStrings) {
                 val only = if (options.targetStrings)
                     SensitivityAnalyzer.analyze(bytes).sensitiveMethods else null
-                val r = DexStringEncryptor.encrypt(
-                    bytes, onlyMethods = only, aesKey = DexStringEncryptor.deriveKey(buildSeed))
+                val r = DexStringEncryptor.encrypt(bytes, onlyMethods = only, seed = buildSeed)
                 bytes = r.dexBytes
                 stringsEncrypted += r.encrypted
             }

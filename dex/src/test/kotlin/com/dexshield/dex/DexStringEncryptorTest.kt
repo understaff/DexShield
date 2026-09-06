@@ -82,16 +82,17 @@ class DexStringEncryptorTest : StringSpec({
         DexStringEncryptor.deriveKey(1L).contentEquals(a).shouldBeTrue()
     }
 
-    "el runtime dexrt.S hornea la clave del build (no la clave por defecto)" {
+    "el runtime deriva la clave del seed; la clave AES NUNCA está en el DEX" {
         val key = DexStringEncryptor.deriveKey(1234L)
-        val result = DexStringEncryptor.encrypt(fixture(), aesKey = key)
-        // La clave por defecto ya NO está en el DEX: fue parcheada por la del build.
-        val defaultKey = "DexShield-dex-string-key-32b-AES".toByteArray(Charsets.US_ASCII)
-        result.dexBytes.indexOfSub(defaultKey) shouldBe -1
-        // La clave binaria del build quedó horneada en el runtime dexrt.S.
-        (result.dexBytes.indexOfSub(key) >= 0).shouldBeTrue()
-        // Round-trip: algún ciphertext del DEX descifra con la clave del build al
-        // literal esperado (usando exactamente el mismo AES/ECB que el runtime).
+        val result = DexStringEncryptor.encrypt(fixture(), seed = 1234L)
+        // La clave AES (32 bytes) NO aparece en el DEX: el runtime la deriva del
+        // seed de 8 bytes en <clinit>. `strings` no la revela.
+        result.dexBytes.indexOfSub(key) shouldBe -1
+        // El marcador de seed por defecto tampoco (fue parcheado por el del build).
+        val defaultSeed = "DXSHSEED".toByteArray(Charsets.US_ASCII)
+        result.dexBytes.indexOfSub(defaultSeed) shouldBe -1
+        // Round-trip: algún ciphertext del DEX descifra con la clave derivada al
+        // literal esperado (mismo AES/ECB que el runtime).
         val dec = javax.crypto.Cipher.getInstance("AES/ECB/PKCS5Padding").apply {
             init(javax.crypto.Cipher.DECRYPT_MODE, javax.crypto.spec.SecretKeySpec(key, "AES"))
         }

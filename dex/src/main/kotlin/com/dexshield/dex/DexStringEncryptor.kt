@@ -58,32 +58,40 @@ object DexStringEncryptor {
     private const val RUNTIME_METHOD = "d"
     private const val STRING_DESC = "Ljava/lang/String;"
 
-    /**
-     * Clave AES-256 **por defecto**, espejo de la horneada en el runtime
-     * `stringrt.dex` (`dexrt.S.K`). Es un fallback fijo; en producción se pasa
-     * una clave **derivada del seed** (única por build) vía [deriveKey], que
-     * además se hornea en el runtime al inyectarlo (ver [loadRuntimeClass]).
-     */
-    private val DEFAULT_KEY = byteArrayOf(
-        0x44, 0x65, 0x78, 0x53, 0x68, 0x69, 0x65, 0x6c,
-        0x64, 0x2d, 0x64, 0x65, 0x78, 0x2d, 0x73, 0x74,
-        0x72, 0x69, 0x6e, 0x67, 0x2d, 0x6b, 0x65, 0x79,
-        0x2d, 0x33, 0x32, 0x62, 0x2d, 0x41, 0x45, 0x53
-    )
+    /** Etiqueta de derivación; debe coincidir con la del runtime `dexrt.S`. */
+    private val KEY_TAG = "dexshield-dex-string-key".toByteArray(Charsets.US_ASCII)
 
     /**
-     * Deriva una clave AES-256 determinista a partir del [seed] de build:
-     * `SHA-256(seed_le_8bytes || "dexshield-dex-string-key")`. Con seed aleatorio
-     * por build la clave difiere en cada build (un descifrador de un build no
-     * sirve para otro); con seed fijo es reproducible.
+     * Marcador de 8 bytes del **seed** horneado en el runtime `stringrt.dex`
+     * (`byte[] seed = "DXSHSEED"`). `loadRuntimeClass` lo reemplaza por los 8
+     * bytes del seed de build. La clave AES **no** vive en el DEX: el runtime la
+     * deriva de estos 8 bytes en `<clinit>`.
      */
-    fun deriveKey(seed: Long): ByteArray {
+    private val DEFAULT_SEED = "DXSHSEED".toByteArray(Charsets.US_ASCII)
+
+    /** Clave que el runtime sin parchear (marcador por defecto) computa. */
+    private val DEFAULT_KEY = deriveKeyFromBytes(DEFAULT_SEED)
+
+    /** 8 bytes little-endian de [seed]. */
+    private fun seedBytes(seed: Long): ByteArray =
+        ByteArray(8) { ((seed ushr (it * 8)) and 0xFF).toByte() }
+
+    /** `SHA-256(seedBytes || KEY_TAG)` — espejo exacto de `dexrt.S.<clinit>`. */
+    private fun deriveKeyFromBytes(seed: ByteArray): ByteArray {
         val md = java.security.MessageDigest.getInstance("SHA-256")
-        val s = ByteArray(8) { ((seed ushr (it * 8)) and 0xFF).toByte() }
-        md.update(s)
-        md.update("dexshield-dex-string-key".toByteArray(Charsets.US_ASCII))
+        md.update(seed)
+        md.update(KEY_TAG)
         return md.digest() // 32 bytes = AES-256
     }
+
+    /**
+     * Clave AES-256 derivada del [seed] de build:
+     * `SHA-256(seed_le_8bytes || "dexshield-dex-string-key")`. Con seed aleatorio
+     * por build la clave difiere en cada build; con seed fijo es reproducible.
+     * La clave nunca se escribe en el DEX — solo el seed de 8 bytes, y el runtime
+     * la deriva en carga.
+     */
+    fun deriveKey(seed: Long): ByteArray = deriveKeyFromBytes(seedBytes(seed))
 
     /** Resultado de la encriptación DEX. */
     data class Result(val dexBytes: ByteArray, val encrypted: Int, val skipped: Int)
@@ -118,9 +126,13 @@ object DexStringEncryptor {
         input: ByteArray,
         apiLevel: Int? = null,
         onlyMethods: Set<String>? = null,
-        aesKey: ByteArray = DEFAULT_KEY
+        seed: Long? = null
     ): Result {
-        require(aesKey.size == 32) { "La clave AES debe ser de 32 bytes (AES-256), no ${aesKey.size}" }
+        // El seed de 8 bytes se hornea en el runtime; la clave AES se deriva de
+        // él (aquí para cifrar, y en `dexrt.S.<clinit>` para descifrar) y nunca
+        // se escribe en el DEX.
+        val seedBytes = if (seed != null) seedBytes(seed) else DEFAULT_SEED
+        val aesKey = deriveKeyFromBytes(seedBytes)
         val opcodes = if (apiLevel != null) Opcodes.forApi(apiLevel) else Opcodes.getDefault()
         val dex = DexBackedDexFile(opcodes, input)
 
@@ -190,9 +202,10 @@ object DexStringEncryptor {
         }
 
         // Inyecta el runtime de descifrado si aún no está, con nombre
-        // diversificado por build y la clave de este build horneada.
+        // diversificado por build y el seed de este build horneado (la clave se
+        // deriva en runtime, no se hornea).
         if (outClasses.none { it.type == runtimeType }) {
-            outClasses.add(loadRuntimeClass(opcodes, aesKey, runtimeType, runtimeMethod))
+            outClasses.add(loadRuntimeClass(opcodes, seedBytes, runtimeType, runtimeMethod))
         }
 
         val store = MemoryDataStore()
@@ -298,17 +311,18 @@ object DexStringEncryptor {
      */
     private fun loadRuntimeClass(
         opcodes: Opcodes,
-        aesKey: ByteArray = DEFAULT_KEY,
+        seed: ByteArray = DEFAULT_SEED,
         runtimeType: String = RUNTIME_TYPE,
         runtimeMethod: String = RUNTIME_METHOD
     ): ClassDef {
+        require(seed.size == 8) { "El seed debe ser de 8 bytes, no ${seed.size}" }
         val bytes = javaClass.getResourceAsStream("/stringrt.dex")
             ?.use { it.readBytes() }
             ?: error("No se encontró el runtime DEX embebido /stringrt.dex")
-        if (!aesKey.contentEquals(DEFAULT_KEY)) {
-            val at = indexOfSub(bytes, DEFAULT_KEY)
-            require(at >= 0) { "No se localizó la clave por defecto en stringrt.dex para parchear" }
-            System.arraycopy(aesKey, 0, bytes, at, aesKey.size)
+        if (!seed.contentEquals(DEFAULT_SEED)) {
+            val at = indexOfSub(bytes, DEFAULT_SEED)
+            require(at >= 0) { "No se localizó el marcador de seed en stringrt.dex para parchear" }
+            System.arraycopy(seed, 0, bytes, at, seed.size)
         }
         var rt: org.jf.dexlib2.iface.DexFile = DexBackedDexFile(opcodes, bytes)
         // Renombra la clase/método del runtime (dexrt.S->d) por los nombres

@@ -236,9 +236,14 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
 - **Class encryption** (JVM) is not transparent yet — encrypted classes load via
   `EncryptedClassLoader`, which must be installed at app startup; opt-in by
   pattern, and it must not encrypt the entry point.
-- **Embedded key** — string/asset AES uses a key embedded in the artifact; it
-  frustrates static analysis, not an attacker with a debugger (white-box
-  hardening is the next step).
+- **Key handling** — the DEX string-encryption AES key is **not stored in the
+  DEX**: only an 8-byte per-build seed is baked in, and the injected runtime
+  derives the key at load time (`K = SHA-256(seed ‖ tag)`). So `strings` / an
+  array dump no longer yields the key, and the key differs every build. It still
+  does not stop an attacker who *runs* the app under a debugger and reads the key
+  at `Cipher.init` — that is the intrinsic limit of any software key handling
+  without secure hardware; full white-box crypto remains future work. (Asset AES
+  still uses an embedded key.)
 
 ---
 
