@@ -6,7 +6,7 @@
 
 <!-- Primary SEO -->
 <title>DexShield — Open-Source Android Code Obfuscation &amp; Protection (DexGuard Alternative)</title>
-<meta name="description" content="DexShield is a free, open-source Android code obfuscation and app protection framework — a clean-room, DexGuard-style alternative. Full name obfuscation (classes, members, virtual methods and manifest components), DEX-level string encryption, resource-name obfuscation, a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Verified on real Android devices. Created by Ivan Garibay.">
+<meta name="description" content="DexShield is a free, open-source Android code obfuscation and app protection framework — a clean-room, DexGuard-style alternative, built and measured for the age of LLM-assisted reverse engineering. Full name obfuscation (classes, members, virtual methods and manifest components), DEX-level string encryption, resource-name obfuscation, a native C++ RASP with un-hookable signature verification, per-build diversification and a reproducible LLM-resistance benchmark. Verified on real Android devices. Created by Ivan Garibay.">
 <meta name="keywords" content="DexShield, Android obfuscation, open source DexGuard alternative, APK protection, DEX obfuscation, resources.arsc obfuscation, string encryption Android, native RASP, anti-Frida, anti-tamper, signature verification, dexlib2, ProGuard alternative, app hardening, Ivan Garibay">
 <meta name="author" content="Ivan Garibay">
 <link rel="canonical" href="https://garibayivan.github.io/DexShield/">
@@ -184,7 +184,8 @@
 <header>
   <div class="wrap">
     <h1 class="logo">Dex<span class="sh">Shield</span></h1>
-    <p class="tag">Open-source Android code obfuscation &amp; app protection — a clean-room DexGuard alternative with a full DEX backend and native RASP.</p>
+    <p class="tag">The open-source, auditable Android code obfuscation &amp; app-protection framework — a clean-room DexGuard alternative, <strong>built and measured for the age of LLM-assisted reverse engineering</strong>.</p>
+    <p class="tag" style="opacity:.85;font-size:.95em">Full DEX + manifest + resource obfuscation, DEX string encryption and a native RASP — with a <a href="benchmarks.html">reproducible LLM-resistance benchmark</a> (0.67, 0% cross-build transfer) that the commercial incumbents don't publish. <a href="why-dexshield.html">Why it matters →</a></p>
     <div class="badges">
       <a href="https://github.com/garibayivan/DexShield/actions/workflows/ci.yml"><img alt="CI status" src="https://github.com/garibayivan/DexShield/actions/workflows/ci.yml/badge.svg"></a>
       <img alt="License Apache 2.0" src="https://img.shields.io/badge/license-Apache%202.0-blue.svg">
