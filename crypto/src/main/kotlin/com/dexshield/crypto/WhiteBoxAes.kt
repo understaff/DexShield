@@ -11,47 +11,29 @@ package com.dexshield.crypto
  * Construccion:
  *  - Se expande la clave a 11 claves de ronda (rk[0..10]).
  *  - Por ronda r (1..9) se combina AddRoundKey(rk[r-1]) + SubBytes en una tabla
- *    `tbox[r-1][i][x] = SBox[x XOR rk[r-1][i]]`; ShiftRows y MixColumns son
+ *    tbox[r-1][i][x] = SBox[x XOR rk[r-1][i]]; ShiftRows y MixColumns son
  *    estandar (no dependen de la clave).
  *  - En la ronda 10 se combina AddRoundKey(rk[9]) + SubBytes + el AddRoundKey
- *    final (rk[10], "des-shifteado") en `tbox[9]`, seguido de ShiftRows.
+ *    final (rk[10], "des-shifteado") en tbox[9], seguido de ShiftRows.
+ *
+ * Clave fuera del binario: [exportTables] serializa las T-boxes (40 960 bytes) y
+ * [fromTables] reconstruye un cifrador que opera SOLO con las tablas. El build
+ * puede computar las tablas desde la clave y enviar unicamente el blob; asi ni el
+ * literal de la clave ni un array de clave-de-ronda contiguo viajan en el binario.
  *
  * NOTA de seguridad: esta es la variante base sin *encodings* externos; el
  * hardening completo (encodings/mixing bijections de Chow-Michiels) es un paso
- * posterior. Aun asi, la clave AES no es recuperable por simple inspeccion de
- * un array de bytes.
+ * posterior. Las T-boxes "naked" son atacables por criptoanalisis white-box
+ * conocido (p. ej. BGE) para recuperar las claves de ronda; lo que se gana aqui
+ * es que la clave deja de estar como literal/array contiguo, no invulnerabilidad.
  */
-class WhiteBoxAes(key: ByteArray) {
-
-    init {
-        require(key.size == 16) { "White-box AES-128 requiere una clave de 16 bytes" }
-    }
-
+class WhiteBoxAes private constructor(
     // tbox[ronda][posicion][valor] -> byte resultante (0..255)
     private val tbox: Array<Array<IntArray>>
+) {
 
-    init {
-        val k = IntArray(16) { key[it].toInt() and 0xFF }
-        val rk = expandKey(k) // 11 x 16
-
-        // Permutacion inversa de ShiftRows para "des-shiftear" rk[10].
-        val src = IntArray(16) { i ->
-            val row = i % 4; val col = i / 4
-            ((col + row) % 4) * 4 + row
-        }
-        val dst = IntArray(16)
-        for (i in 0 until 16) dst[src[i]] = i
-        val invShiftedRk10 = IntArray(16) { j -> rk[10][dst[j]] }
-
-        tbox = Array(10) { r ->
-            Array(16) { i ->
-                IntArray(256) { x ->
-                    val sub = SBOX[x xor rk[r][i]]
-                    if (r == 9) sub xor invShiftedRk10[i] else sub
-                }
-            }
-        }
-    }
+    /** Construye el cifrador expandiendo la clave a T-boxes (clave presente en build). */
+    constructor(key: ByteArray) : this(buildTboxes(key))
 
     /** Cifra un unico bloque de 16 bytes (equivalente a AES-128/ECB/NoPadding). */
     fun encryptBlock(block: ByteArray): ByteArray {
@@ -68,6 +50,17 @@ class WhiteBoxAes(key: ByteArray) {
         s = shiftRows(s)
 
         return ByteArray(16) { s[it].toByte() }
+    }
+
+    /**
+     * Serializa las T-boxes a un blob de 10*16*256 = 40 960 bytes. El blob basta
+     * para cifrar; la clave AES no se puede leer de aqui como literal.
+     */
+    fun exportTables(): ByteArray {
+        val out = ByteArray(10 * 16 * 256)
+        var p = 0
+        for (r in 0 until 10) for (i in 0 until 16) for (x in 0 until 256) out[p++] = tbox[r][i][x].toByte()
+        return out
     }
 
     private fun shiftRows(s: IntArray): IntArray {
@@ -104,22 +97,56 @@ class WhiteBoxAes(key: ByteArray) {
         return p and 0xFF
     }
 
-    private fun expandKey(key: IntArray): Array<IntArray> {
-        val w = Array(44) { IntArray(4) }
-        for (i in 0 until 4) w[i] = intArrayOf(key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3])
-        for (i in 4 until 44) {
-            var t = w[i - 1].copyOf()
-            if (i % 4 == 0) {
-                t = intArrayOf(t[1], t[2], t[3], t[0])            // RotWord
-                for (j in 0 until 4) t[j] = SBOX[t[j]]            // SubWord
-                t[0] = t[0] xor RCON[i / 4 - 1]
-            }
-            w[i] = IntArray(4) { w[i - 4][it] xor t[it] }
-        }
-        return Array(11) { r -> IntArray(16) { kk -> w[r * 4 + kk / 4][kk % 4] } }
-    }
-
     companion object {
+        /** Reconstruye un cifrador desde el blob de [exportTables]; NO recibe la clave. */
+        fun fromTables(blob: ByteArray): WhiteBoxAes {
+            require(blob.size == 10 * 16 * 256) {
+                "El blob de T-boxes debe ser de ${10 * 16 * 256} bytes, no ${blob.size}"
+            }
+            var p = 0
+            val tbox = Array(10) { Array(16) { IntArray(256) { blob[p++].toInt() and 0xFF } } }
+            return WhiteBoxAes(tbox)
+        }
+
+        private fun buildTboxes(key: ByteArray): Array<Array<IntArray>> {
+            require(key.size == 16) { "White-box AES-128 requiere una clave de 16 bytes" }
+            val k = IntArray(16) { key[it].toInt() and 0xFF }
+            val rk = expandKey(k) // 11 x 16
+
+            // Permutacion inversa de ShiftRows para "des-shiftear" rk[10].
+            val src = IntArray(16) { i ->
+                val row = i % 4; val col = i / 4
+                ((col + row) % 4) * 4 + row
+            }
+            val dst = IntArray(16)
+            for (i in 0 until 16) dst[src[i]] = i
+            val invShiftedRk10 = IntArray(16) { j -> rk[10][dst[j]] }
+
+            return Array(10) { r ->
+                Array(16) { i ->
+                    IntArray(256) { x ->
+                        val sub = SBOX[x xor rk[r][i]]
+                        if (r == 9) sub xor invShiftedRk10[i] else sub
+                    }
+                }
+            }
+        }
+
+        private fun expandKey(key: IntArray): Array<IntArray> {
+            val w = Array(44) { IntArray(4) }
+            for (i in 0 until 4) w[i] = intArrayOf(key[4 * i], key[4 * i + 1], key[4 * i + 2], key[4 * i + 3])
+            for (i in 4 until 44) {
+                var t = w[i - 1].copyOf()
+                if (i % 4 == 0) {
+                    t = intArrayOf(t[1], t[2], t[3], t[0])            // RotWord
+                    for (j in 0 until 4) t[j] = SBOX[t[j]]            // SubWord
+                    t[0] = t[0] xor RCON[i / 4 - 1]
+                }
+                w[i] = IntArray(4) { w[i - 4][it] xor t[it] }
+            }
+            return Array(11) { r -> IntArray(16) { kk -> w[r * 4 + kk / 4][kk % 4] } }
+        }
+
         private val RCON = intArrayOf(0x01, 0x02, 0x04, 0x08, 0x10, 0x20, 0x40, 0x80, 0x1B, 0x36)
 
         private val SBOX = intArrayOf(

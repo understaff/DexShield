@@ -6,8 +6,11 @@
 // `com.dexshield.rasp.NativeRasp`.
 //
 // Flags (bitmask, alineado con DetectionRuntime de la capa Java):
+//   FLAG_ROOT     = 1   binarios su/Magisk, test-keys
+//   FLAG_EMULATOR = 2   props QEMU/goldfish/ranchu, pipes de dispositivo
 //   FLAG_DEBUGGER = 4   ptrace/TracerPid
 //   FLAG_HOOK     = 8   Frida / instrumentación dinámica
+//   FLAG_TAMPER   = 16  firma no coincide (re-empaquetado)
 //
 // Sin dependencias fuera de la libc de Android y el JNI.
 
@@ -23,9 +26,12 @@
 #include <arpa/inet.h>
 #include <sys/mman.h>
 #include <sys/stat.h>
+#include <sys/system_properties.h>
 
 namespace {
 
+constexpr int FLAG_ROOT = 1;
+constexpr int FLAG_EMULATOR = 2;
 constexpr int FLAG_DEBUGGER = 4;
 constexpr int FLAG_HOOK = 8;
 constexpr int FLAG_TAMPER = 16;
@@ -286,8 +292,60 @@ bool is_frida_present() {
     return maps_contains_frida() || frida_port_open();
 }
 
+// ---- Root (nativo: más difícil de neutralizar que la variante Java) ----
+static bool path_exists(const char* p) {
+    return access(p, F_OK) == 0;
+}
+
+static bool get_prop(const char* name, char* out, size_t cap) {
+    char buf[PROP_VALUE_MAX];
+    int n = __system_property_get(name, buf);
+    if (n <= 0) { if (cap) out[0] = 0; return false; }
+    size_t len = (size_t) n < cap - 1 ? (size_t) n : cap - 1;
+    memcpy(out, buf, len); out[len] = 0;
+    return true;
+}
+
+static bool prop_contains(const char* name, const char* needle) {
+    char v[PROP_VALUE_MAX];
+    if (!get_prop(name, v, sizeof(v))) return false;
+    return strstr(v, needle) != nullptr;
+}
+
+bool is_rooted() {
+    static const char* kSu[] = {
+        "/system/bin/su", "/system/xbin/su", "/sbin/su", "/su/bin/su",
+        "/system/xbin/daemonsu", "/system/bin/.ext/.su", "/system/app/Superuser.apk",
+        "/system/xbin/busybox", "/data/adb/magisk", "/sbin/.magisk", "/data/adb/su"
+    };
+    for (const char* p : kSu) if (path_exists(p)) return true;
+    // Imagen de ingeniería: firmada con test-keys.
+    if (prop_contains("ro.build.tags", "test-keys")) return true;
+    // Magisk suele exponer ro.magisk.* / servicio.
+    char v[PROP_VALUE_MAX];
+    if (get_prop("ro.magisk.version", v, sizeof(v))) return true;
+    return false;
+}
+
+// ---- Emulador (props QEMU/goldfish/ranchu + pipes de dispositivo) ----
+bool is_emulator() {
+    if (prop_contains("ro.kernel.qemu", "1")) return true;
+    if (prop_contains("ro.hardware", "goldfish") || prop_contains("ro.hardware", "ranchu") ||
+        prop_contains("ro.hardware", "vbox86")) return true;
+    if (prop_contains("ro.product.model", "sdk") || prop_contains("ro.product.model", "Emulator") ||
+        prop_contains("ro.product.model", "Android SDK built for")) return true;
+    if (prop_contains("ro.build.fingerprint", "generic") || prop_contains("ro.product.device", "generic") ||
+        prop_contains("ro.product.name", "sdk_")) return true;
+    if (prop_contains("ro.bootloader", "unknown") && prop_contains("ro.hardware", "goldfish")) return true;
+    if (path_exists("/dev/qemu_pipe") || path_exists("/dev/socket/qemud") ||
+        path_exists("/dev/goldfish_pipe")) return true;
+    return false;
+}
+
 int detect_flags() {
     int flags = 0;
+    if (is_rooted()) flags |= FLAG_ROOT;
+    if (is_emulator()) flags |= FLAG_EMULATOR;
     if (is_debugger_attached()) flags |= FLAG_DEBUGGER;
     if (is_frida_present()) flags |= FLAG_HOOK;
     if (is_repackaged()) flags |= FLAG_TAMPER;
@@ -301,6 +359,16 @@ extern "C" {
 JNIEXPORT jint JNICALL
 Java_com_dexshield_rasp_NativeRasp_detect(JNIEnv*, jclass) {
     return detect_flags();
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_dexshield_rasp_NativeRasp_isRooted(JNIEnv*, jclass) {
+    return is_rooted() ? JNI_TRUE : JNI_FALSE;
+}
+
+JNIEXPORT jboolean JNICALL
+Java_com_dexshield_rasp_NativeRasp_isEmulator(JNIEnv*, jclass) {
+    return is_emulator() ? JNI_TRUE : JNI_FALSE;
 }
 
 JNIEXPORT jboolean JNICALL

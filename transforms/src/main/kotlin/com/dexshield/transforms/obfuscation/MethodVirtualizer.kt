@@ -69,8 +69,15 @@ class MethodVirtualizer : Transform {
         const val LXOR = 53; const val LSHL = 54; const val LSHR = 55; const val LUSHR = 56; const val LCMP = 57
         const val I2L = 58; const val L2I = 59; const val I2B = 60; const val I2C = 61; const val I2S = 62
         const val NEWARRAY = 63; const val ARRAYLENGTH = 64; const val AGET = 65; const val APUT = 66
+        const val FADD = 67; const val FSUB = 68; const val FMUL = 69; const val FDIV = 70; const val FREM = 71; const val FNEG = 72
+        const val DADD = 73; const val DSUB = 74; const val DMUL = 75; const val DDIV = 76; const val DREM = 77; const val DNEG = 78
+        const val FCMPL = 79; const val FCMPG = 80; const val DCMPL = 81; const val DCMPG = 82
+        const val I2F = 83; const val I2D = 84; const val L2F = 85; const val L2D = 86; const val F2I = 87
+        const val F2L = 88; const val F2D = 89; const val D2I = 90; const val D2L = 91; const val D2F = 92
 
         const val VM_OWNER = "vmrt/V"
+        const val FLOAT = "java/lang/Float"
+        const val DOUBLE = "java/lang/Double"
         const val DISP_IFACE = "vmrt/Disp"
         const val VM_NAME = "run"
         // run(String program, Object[] args, vmrt/Disp disp, Object[] pool) : Object
@@ -105,8 +112,13 @@ class MethodVirtualizer : Transform {
             // despachador). Los índices de CALL de todos sus métodos apuntan aquí.
             val externTable = LinkedHashMap<ExternOp, Int>()
             var anyInClass = false
+            val annotatedOnly = config.obfuscation.virtualization.annotatedOnly
             for (method in node.methods.toList()) {
                 if (method.name == DISP_METHOD) continue
+                // Anotaciones: @DexShieldKeep excluye; con annotatedOnly solo se
+                // virtualizan los @Virtualize (protección dirigida al código sensible).
+                if (com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.KEEP)) continue
+                if (annotatedOnly && !com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.VIRTUALIZE)) continue
                 val t = tryTranslate(method, externTable) ?: continue
                 replaceBody(method, t.program, t.pool, node.name)
                 virtualizedCount++; anyInClass = true
@@ -135,7 +147,8 @@ class MethodVirtualizer : Transform {
 
     /** Tipo soportado en pila/firmas: int, long, objeto o array. */
     private fun typeOk(t: Type) =
-        t.sort == Type.INT || t.sort == Type.LONG || t.sort == Type.OBJECT || t.sort == Type.ARRAY
+        t.sort == Type.INT || t.sort == Type.LONG || t.sort == Type.FLOAT || t.sort == Type.DOUBLE ||
+            t.sort == Type.OBJECT || t.sort == Type.ARRAY
 
     private fun tryTranslate(method: MethodNode, externTable: LinkedHashMap<ExternOp, Int>): Translated? {
         if (method.access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return null
@@ -237,12 +250,19 @@ class MethodVirtualizer : Transform {
                 is Int -> k(PUSH, c)
                 is String -> ref(c)
                 is Long -> ref(c)
+                is Float -> ref(c)
+                is Double -> ref(c)
                 else -> null
             }
             Opcodes.LCONST_0 -> ref(0L)
             Opcodes.LCONST_1 -> ref(1L)
-            Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.LLOAD -> k(LOAD, (insn as VarInsnNode).`var`)
-            Opcodes.ISTORE, Opcodes.ASTORE, Opcodes.LSTORE -> k(STORE, (insn as VarInsnNode).`var`)
+            Opcodes.FCONST_0 -> ref(0.0f)
+            Opcodes.FCONST_1 -> ref(1.0f)
+            Opcodes.FCONST_2 -> ref(2.0f)
+            Opcodes.DCONST_0 -> ref(0.0)
+            Opcodes.DCONST_1 -> ref(1.0)
+            Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.LLOAD, Opcodes.FLOAD, Opcodes.DLOAD -> k(LOAD, (insn as VarInsnNode).`var`)
+            Opcodes.ISTORE, Opcodes.ASTORE, Opcodes.LSTORE, Opcodes.FSTORE, Opcodes.DSTORE -> k(STORE, (insn as VarInsnNode).`var`)
             Opcodes.IINC -> (insn as IincInsnNode).let { k(LOAD, it.`var`, PUSH, it.incr, ADD, STORE, it.`var`) }
             Opcodes.ACONST_NULL -> k(ACONST_NULL)
             Opcodes.IADD -> k(ADD)
@@ -270,20 +290,27 @@ class MethodVirtualizer : Transform {
             Opcodes.LSHR -> k(LSHR)
             Opcodes.LUSHR -> k(LUSHR)
             Opcodes.LCMP -> k(LCMP)
+            Opcodes.FADD -> k(FADD); Opcodes.FSUB -> k(FSUB); Opcodes.FMUL -> k(FMUL)
+            Opcodes.FDIV -> k(FDIV); Opcodes.FREM -> k(FREM); Opcodes.FNEG -> k(FNEG)
+            Opcodes.DADD -> k(DADD); Opcodes.DSUB -> k(DSUB); Opcodes.DMUL -> k(DMUL)
+            Opcodes.DDIV -> k(DDIV); Opcodes.DREM -> k(DREM); Opcodes.DNEG -> k(DNEG)
+            Opcodes.FCMPL -> k(FCMPL); Opcodes.FCMPG -> k(FCMPG)
+            Opcodes.DCMPL -> k(DCMPL); Opcodes.DCMPG -> k(DCMPG)
             Opcodes.I2L -> k(I2L)
             Opcodes.L2I -> k(L2I)
             Opcodes.I2B -> k(I2B)
             Opcodes.I2C -> k(I2C)
             Opcodes.I2S -> k(I2S)
+            Opcodes.I2F -> k(I2F); Opcodes.I2D -> k(I2D); Opcodes.L2F -> k(L2F); Opcodes.L2D -> k(L2D)
+            Opcodes.F2I -> k(F2I); Opcodes.F2L -> k(F2L); Opcodes.F2D -> k(F2D)
+            Opcodes.D2I -> k(D2I); Opcodes.D2L -> k(D2L); Opcodes.D2F -> k(D2F)
             Opcodes.ARRAYLENGTH -> k(ARRAYLENGTH)
-            Opcodes.IALOAD, Opcodes.LALOAD, Opcodes.AALOAD,
+            Opcodes.IALOAD, Opcodes.LALOAD, Opcodes.AALOAD, Opcodes.FALOAD, Opcodes.DALOAD,
             Opcodes.BALOAD, Opcodes.CALOAD, Opcodes.SALOAD -> k(AGET)
-            Opcodes.IASTORE, Opcodes.LASTORE, Opcodes.AASTORE,
+            Opcodes.IASTORE, Opcodes.LASTORE, Opcodes.AASTORE, Opcodes.FASTORE, Opcodes.DASTORE,
             Opcodes.BASTORE, Opcodes.CASTORE, Opcodes.SASTORE -> k(APUT)
-            Opcodes.NEWARRAY -> (insn as IntInsnNode).operand.let { at ->
-                if (at == 6 || at == 7) null else k(NEWARRAY, at)
-            }
-            Opcodes.IRETURN, Opcodes.ARETURN, Opcodes.LRETURN -> k(RET)
+            Opcodes.NEWARRAY -> k(NEWARRAY, (insn as IntInsnNode).operand)
+            Opcodes.IRETURN, Opcodes.ARETURN, Opcodes.LRETURN, Opcodes.FRETURN, Opcodes.DRETURN -> k(RET)
             Opcodes.POP -> k(POP)
             Opcodes.DUP -> k(DUP)
             Opcodes.CHECKCAST -> k(CHECKCAST)
@@ -326,13 +353,13 @@ class MethodVirtualizer : Transform {
         val encoded = program.joinToString(";")
         val synth = ownerClass + SYNTH_SUFFIX
 
-        data class Slot(val index: Int, val kind: Int) // kind 0=int 1=long 2=ref
+        data class Slot(val index: Int, val kind: Int) // 0=int 1=long 2=ref 3=float 4=double
         val slots = ArrayList<Slot>()
         var s = 0
         if (!isStatic) { slots.add(Slot(0, 2)); s = 1 }
         for (p in params) {
-            val kind = when (p.sort) { Type.INT -> 0; Type.LONG -> 1; else -> 2 }
-            slots.add(Slot(s, kind)); s += if (p.sort == Type.LONG) 2 else 1
+            val kind = when (p.sort) { Type.INT -> 0; Type.LONG -> 1; Type.FLOAT -> 3; Type.DOUBLE -> 4; else -> 2 }
+            slots.add(Slot(s, kind)); s += p.size
         }
 
         val body = InsnList().apply {
@@ -344,6 +371,8 @@ class MethodVirtualizer : Transform {
                 when (slot.kind) {
                     0 -> { add(VarInsnNode(Opcodes.ILOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false)) }
                     1 -> { add(VarInsnNode(Opcodes.LLOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false)) }
+                    3 -> { add(VarInsnNode(Opcodes.FLOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, FLOAT, "valueOf", "(F)Ljava/lang/Float;", false)) }
+                    4 -> { add(VarInsnNode(Opcodes.DLOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, DOUBLE, "valueOf", "(D)Ljava/lang/Double;", false)) }
                     else -> add(VarInsnNode(Opcodes.ALOAD, slot.index))
                 }
                 add(InsnNode(Opcodes.AASTORE))
@@ -355,7 +384,11 @@ class MethodVirtualizer : Transform {
             add(pushInt(pool.size)); add(TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"))
             for ((k, cst) in pool.withIndex()) {
                 add(InsnNode(Opcodes.DUP)); add(pushInt(k)); add(LdcInsnNode(cst))
-                if (cst is Long) add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+                when (cst) {
+                    is Long -> add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+                    is Float -> add(MethodInsnNode(Opcodes.INVOKESTATIC, FLOAT, "valueOf", "(F)Ljava/lang/Float;", false))
+                    is Double -> add(MethodInsnNode(Opcodes.INVOKESTATIC, DOUBLE, "valueOf", "(D)Ljava/lang/Double;", false))
+                }
                 add(InsnNode(Opcodes.AASTORE))
             }
             add(MethodInsnNode(Opcodes.INVOKESTATIC, VM_OWNER, VM_NAME, VM_DESC, false))
@@ -369,6 +402,16 @@ class MethodVirtualizer : Transform {
                     add(TypeInsnNode(Opcodes.CHECKCAST, LONG))
                     add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false))
                     add(InsnNode(Opcodes.LRETURN))
+                }
+                Type.FLOAT -> {
+                    add(TypeInsnNode(Opcodes.CHECKCAST, FLOAT))
+                    add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, FLOAT, "floatValue", "()F", false))
+                    add(InsnNode(Opcodes.FRETURN))
+                }
+                Type.DOUBLE -> {
+                    add(TypeInsnNode(Opcodes.CHECKCAST, DOUBLE))
+                    add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, DOUBLE, "doubleValue", "()D", false))
+                    add(InsnNode(Opcodes.DRETURN))
                 }
                 else -> {
                     add(TypeInsnNode(Opcodes.CHECKCAST, if (ret.sort == Type.ARRAY) ret.descriptor else ret.internalName))
@@ -415,16 +458,20 @@ class MethodVirtualizer : Transform {
         when (t.sort) {
             Type.INT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false)) }
             Type.LONG -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, LONG)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false)) }
+            Type.FLOAT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, FLOAT)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, FLOAT, "floatValue", "()F", false)) }
+            Type.DOUBLE -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, DOUBLE)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, DOUBLE, "doubleValue", "()D", false)) }
             Type.ARRAY -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.descriptor))
             else -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.internalName))
         }
     }
 
-    /** Boxea el valor de tipo [t] recién dejado en la pila (int/long); refs quedan igual. */
+    /** Boxea el valor de tipo [t] recién dejado en la pila (int/long/float/double); refs quedan igual. */
     private fun box(il: InsnList, t: Type) {
         when (t.sort) {
             Type.INT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false))
             Type.LONG -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+            Type.FLOAT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, FLOAT, "valueOf", "(F)Ljava/lang/Float;", false))
+            Type.DOUBLE -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, DOUBLE, "valueOf", "(D)Ljava/lang/Double;", false))
             else -> {}
         }
     }

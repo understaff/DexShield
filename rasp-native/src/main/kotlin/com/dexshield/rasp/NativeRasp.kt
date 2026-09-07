@@ -20,6 +20,8 @@ package com.dexshield.rasp
  */
 object NativeRasp {
 
+    const val FLAG_ROOT = 1
+    const val FLAG_EMULATOR = 2
     const val FLAG_DEBUGGER = 4
     const val FLAG_HOOK = 8
 
@@ -36,6 +38,13 @@ object NativeRasp {
 
     /** Bitmask de amenazas detectadas (0 = entorno limpio). */
     external fun detect(): Int
+
+    /** ¿Dispositivo con root? (binarios su/Magisk, `test-keys`). Nativo: más
+     *  difícil de neutralizar que la comprobación equivalente en Java. */
+    external fun isRooted(): Boolean
+
+    /** ¿Corriendo en un emulador? (props QEMU/goldfish/ranchu, pipes de dispositivo). */
+    external fun isEmulator(): Boolean
 
     /** ¿Hay un depurador/ptrace adjunto? (`TracerPid != 0`). */
     external fun isDebuggerAttached(): Boolean

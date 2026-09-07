@@ -226,6 +226,10 @@
         <p>C++/JNI detectors: anti-debug (<code>TracerPid</code>), anti-Frida, and <strong>un-hookable signature verification</strong> reading the APK v2 signing block in native code. A re-signed/repackaged APK aborts at startup.</p>
       </div>
       <div class="card">
+        <h3>Native library encryption</h3>
+        <p>Encrypts the app's own <code>.so</code> (AES-256, per-build seed) into assets, strips the plaintext, and rewrites <code>System.loadLibrary</code> → an injected <code>NativeLoader</code> that decrypts and loads at runtime. Verified end-to-end on a real Verifone T650p.</p>
+      </div>
+      <div class="card">
         <h3>Reflection/JNI-aware keep</h3>
         <p>Automatically preserves classes and members referenced by name (<code>Class.forName</code>, <code>getMethod</code>, <code>native</code>), so aggressive obfuscation doesn't break real apps. On by default.</p>
       </div>
@@ -269,7 +273,9 @@ dexshield {
         <tr><td>2</td><td>RASP + native <code>.so</code> (anti-debug, anti-Frida, signature verification)</td><td>✅ Done, verified on hardware</td></tr>
         <tr><td>3</td><td>Control-flow, class/asset encryption, white-box AES</td><td>✅ Done</td></tr>
         <tr><td>4</td><td>DEX backend: names, components, resources, strings, strip-debug, reflection-aware keep, config-driven <code>protect-apk</code></td><td>✅ Done, verified on real Android devices</td></tr>
-        <tr><td>5</td><td>Polish: integrated re-signing, native AAR, more detectors, releases</td><td>🔶 In progress</td></tr>
+        <tr><td>5</td><td>Method virtualization: full ISA (int/long/arrays/control-flow/calls/fields), R8-compatible via bytecode dispatcher</td><td>✅ Done, verified on a real Verifone T650p</td></tr>
+        <tr><td>6</td><td>Polish: integrated re-signing, native AAR, more detectors, plugin SDK, releases, live-Frida detection</td><td>✅ Done</td></tr>
+        <tr><td>7</td><td>Native library encryption: encrypt the app's own <code>.so</code>, strip plaintext, inject <code>NativeLoader</code> + rewrite <code>System.loadLibrary</code></td><td>✅ Done, verified end-to-end on a real Verifone T650p</td></tr>
       </tbody>
     </table>
   </section>

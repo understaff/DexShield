@@ -49,4 +49,40 @@ class WhiteBoxAesTest : StringSpec({
     "rechaza bloque de tamano invalido" {
         shouldThrow<IllegalArgumentException> { WhiteBoxAes(ByteArray(16)).encryptBlock(ByteArray(10)) }
     }
+
+    "cifra solo con las T-boxes serializadas, sin la clave (FIPS-197)" {
+        val key = hex("000102030405060708090a0b0c0d0e0f")
+        val plaintext = hex("00112233445566778899aabbccddeeff")
+        val expected = hex("69c4e0d86a7b0430d8cdb78070b4c55a")
+        // El build computa las tablas; luego solo el blob viaja (la clave se descarta).
+        val blob = WhiteBoxAes(key).exportTables()
+        blob.size shouldBe 10 * 16 * 256
+        WhiteBoxAes.fromTables(blob).encryptBlock(plaintext).toList() shouldBe expected.toList()
+    }
+
+    "las T-boxes de tablas coinciden con AES estandar (50 vectores)" {
+        val rnd = Random(7)
+        repeat(50) {
+            val key = ByteArray(16).also { rnd.nextBytes(it) }
+            val block = ByteArray(16).also { rnd.nextBytes(it) }
+            val fromTables = WhiteBoxAes.fromTables(WhiteBoxAes(key).exportTables())
+            fromTables.encryptBlock(block).toList() shouldBe refAes(key, block).toList()
+        }
+    }
+
+    "el blob de T-boxes no contiene la clave como subcadena contigua" {
+        val key = hex("00112233445566778899aabbccddeeff")
+        val blob = WhiteBoxAes(key).exportTables()
+        // Buscar los 16 bytes de la clave contiguos dentro del blob.
+        var found = false
+        outer@ for (i in 0..blob.size - key.size) {
+            for (j in key.indices) if (blob[i + j] != key[j]) continue@outer
+            found = true; break@outer
+        }
+        found shouldBe false
+    }
+
+    "rechaza blob de T-boxes de tamano invalido" {
+        shouldThrow<IllegalArgumentException> { WhiteBoxAes.fromTables(ByteArray(100)) }
+    }
 })

@@ -14,7 +14,7 @@ buildscript {
 
 allprojects {
     group = "com.dexshield"
-    version = "0.1.0-SNAPSHOT"
+    version = "0.2.0"
     // Los repositorios se declaran en settings.gradle.kts (dependencyResolutionManagement).
 }
 

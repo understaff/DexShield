@@ -4,14 +4,37 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.long
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.file
 import com.dexshield.core.config.ConfigParser
+import com.dexshield.core.config.LicensingConfig
+import com.dexshield.core.license.LicenseClient
 import com.dexshield.transforms.DexShield
 import java.io.File
+
+/** Versión de la herramienta reportada al portal de licencias. */
+private const val DEXSHIELD_VERSION = "0.2.0"
+
+/**
+ * Verificación de registro/licencia antes de ejecutar cualquier subcomando.
+ * Lee `licensing:` de un `dexshield.yml` en el directorio actual si existe; si no,
+ * usa el modo `soft` por defecto (nunca bloquea). Solo bloquea en modo `hard`.
+ */
+private fun licenseGate(args: Array<String>): Boolean {
+    // `--config <f>` / `-c <f>` si viene en los args; si no, ./dexshield.yml.
+    val idx = args.indexOfFirst { it == "--config" || it == "-c" }
+    val cfgFile = if (idx >= 0 && idx + 1 < args.size) File(args[idx + 1]) else File("dexshield.yml")
+    val licensing = try {
+        if (cfgFile.isFile) ConfigParser().parse(cfgFile).licensing else LicensingConfig()
+    } catch (_: Exception) { LicensingConfig() }
+    val r = LicenseClient.check(licensing, DEXSHIELD_VERSION)
+    if (r.message.isNotBlank()) System.err.println(r.message)
+    return r.allowed
+}
 
 /**
  * CLI de DexShield. Equivalente al entry point `avQ` de DexGuard, pero con
@@ -258,7 +281,12 @@ class ProtectApkCommand : CliktCommand(
     private val config by option("--config", "-c", help = "dexshield.yml (deriva las opciones)")
         .file(mustExist = true, canBeDir = false)
     private val keep by option("--keep", "-k", help = "Clase/patrón a excluir (repetible)").multiple()
+    private val keepFromProguard by option("--keep-from-proguard",
+        help = "Lee los -keep class de un proguard-rules.pro y aplica los mismos keeps (repetible)")
+        .file(mustExist = true, canBeDir = false).multiple()
     private val mapping by option("--mapping", "-m", help = "Ruta del mapping.txt").file()
+    private val evidence by option("--evidence", help = "Escribe un reporte de evidencia (markdown) de lo que se hizo").file()
+    private val evidenceGrep by option("--evidence-grep", help = "Regex de patrón sensible a contar antes/después en el DEX (repetible)").multiple()
     private val noRenameClasses by option("--no-rename-classes").flag()
     private val noRenameMembers by option("--no-rename-members").flag()
     private val noRenameVirtual by option("--no-rename-virtual").flag()
@@ -281,6 +309,14 @@ class ProtectApkCommand : CliktCommand(
     private val obfuscateResources by option("--obfuscate-resources",
         help = "Ofusca los nombres en resources.arsc (IDs intactos)").flag()
     private val resourceKeep by option("--resource-keep", help = "Nombre de recurso a preservar (repetible)").multiple()
+    // --- Re-firma opt-in (orquesta zipalign+apksigner; DexShield no guarda llaves) ---
+    private val sign by option("--sign", help = "Re-firma el APK de salida con --ks (zipalign+apksigner)").flag()
+    private val ks by option("--ks", help = "Keystore para --sign").file(mustExist = true, canBeDir = false)
+    private val ksPass by option("--ks-pass", help = "Contraseña del keystore (o esquema apksigner: pass:/env:/file:/stdin)")
+    private val keyAlias by option("--key-alias", help = "Alias de la llave (opcional)")
+    private val keyPass by option("--key-pass", help = "Contraseña de la llave (opcional; o esquema apksigner)")
+    private val buildTools by option("--build-tools", help = "Ruta a build-tools/<ver> del SDK (para zipalign/apksigner)")
+        .file(mustExist = true, canBeDir = true)
 
     override fun run() {
         // Base: config YAML si se pasa; si no, todo activado. Los flags --no-*
@@ -303,9 +339,13 @@ class ProtectApkCommand : CliktCommand(
             targetStrings = base.targetStrings || targetStrings,
             obfuscateResources = base.obfuscateResources || obfuscateResources,
             resourceKeep = (base.resourceKeep + resourceKeep).distinct(),
-            keep = (base.keep + keep).distinct(),
+            keep = (base.keep + keep + com.dexshield.dex.ProguardKeepParser.keepPatterns(keepFromProguard)).distinct(),
             seed = seed ?: base.seed
         )
+        if (keepFromProguard.isNotEmpty()) {
+            val derived = com.dexshield.dex.ProguardKeepParser.keepPatterns(keepFromProguard)
+            echo("  keeps desde proguard (${keepFromProguard.joinToString { it.name }}): ${derived.size} -> ${derived.take(6).joinToString()}${if (derived.size > 6) " …" else ""}")
+        }
         val r = com.dexshield.dex.ApkProtector.protect(input, output, opts)
         val s = r.stats
         echo("✓ Protegido: ${output.name}")
@@ -314,10 +354,75 @@ class ProtectApkCommand : CliktCommand(
             f.writeText(r.mapping.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
             echo("  mapping → ${f.path}")
         }
-        if (r.apk.signatureRemoved) {
-            echo("⚠ Firma v1 eliminada. Re-firma antes de instalar:")
+        evidence?.let { f ->
+            f.parentFile?.mkdirs()
+            f.writeText(com.dexshield.dex.EvidenceReport.build(input, output, r, evidenceGrep))
+            echo("  evidencia → ${f.path}")
+        }
+        if (sign) {
+            val keystore = ks ?: throw com.github.ajalt.clikt.core.UsageError("--sign requiere --ks <keystore>")
+            try {
+                ApkSigner.sign(output, keystore, ksPass, keyAlias, keyPass, buildTools) { echo(it) }
+                echo("✓ APK firmado y listo para instalar")
+            } catch (e: ApkSigner.SignException) {
+                echo("✗ Re-firma fallida: ${e.message}", err = true)
+            }
+        } else if (r.apk.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma antes de instalar (o usa --sign --ks tu.jks):")
             echo("    zipalign -p -f 4 ${output.name} aligned.apk && apksigner sign --ks tu.jks aligned.apk")
         }
+    }
+}
+
+/**
+ * `dexshield verify-apk -i out.apk [--grep <regex>]` — test post-compilación:
+ * verifica que el APK está protegido (nombres ofuscados por encima de un umbral
+ * y sin patrones sensibles en las cadenas). Sale con código != 0 si falla, para
+ * usarse como puerta en un build/CI.
+ */
+class VerifyApkCommand : CliktCommand(
+    name = "verify-apk",
+    help = "Verifica que un APK está protegido (nombres ofuscados + sin patrones sensibles). Sale != 0 si falla."
+) {
+    private val input by option("--input", "-i", help = "APK a verificar")
+        .file(mustExist = true, canBeDir = false).required()
+    private val minObfuscation by option("--min-obfuscation",
+        help = "Proporción mínima de nombres ofuscados [0.0-1.0] (0 = informativo, def)").double().default(0.0)
+    private val grep by option("--grep",
+        help = "Regex de patrón sensible que NO debe aparecer en el DEX (repetible)").multiple()
+
+    override fun run() {
+        val (ok, report) = com.dexshield.dex.EvidenceReport.verify(input, minObfuscation, grep)
+        echo(report)
+        echo(if (ok) "✓ verify-apk: PROTEGIDO" else "✗ verify-apk: NO PROTEGIDO")
+        if (!ok) throw com.github.ajalt.clikt.core.ProgramResult(1)
+    }
+}
+
+/**
+ * `dexshield encrypt-natives -i app.apk -o out.apk` — cifra las librerías nativas
+ * `lib/<abi>/lib&lt;name&gt;.so` del APK hacia `assets/dexshield-nat/` (AES). Con `--strip` quita
+ * el `.so` en claro; entonces la app debe cargarlas con
+ * `com.dexshield.runtime.NativeLoader.load("<nombre>")` en vez de
+ * `System.loadLibrary`. APK de salida **sin firmar** (re-firmar con apksigner).
+ */
+class EncryptNativesCommand : CliktCommand(
+    name = "encrypt-natives",
+    help = "Cifra las librerías nativas (.so) de un APK hacia assets (requiere NativeLoader + re-firma)"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o").file().required()
+    private val lib by option("--lib", help = "Nombre de librería a cifrar sin 'lib'/'.so' (repetible; vacío = todas)").multiple()
+    private val strip by option("--strip", help = "Quita el .so en claro de lib/ (la app debe usar NativeLoader.load)").flag()
+    private val seed by option("--seed", help = "Semilla de la clave (reproducible)").long().default(0L)
+
+    private val noInject by option("--no-inject", help = "No inyectar NativeLoader ni reescribir System.loadLibrary").flag()
+
+    override fun run() {
+        val n = com.dexshield.dex.ApkRewriter.encryptNatives(input, output, lib.toSet(), seed, strip, !noInject)
+        echo("✓ Librerías nativas cifradas: $n  ->  ${output.name}")
+        if (!noInject) echo("  NativeLoader inyectado + System.loadLibrary reescrito a NativeLoader.load (carga transparente)")
+        echo("⚠ APK sin firmar. Re-firma con apksigner.")
     }
 }
 
@@ -359,11 +464,16 @@ class ValidateCommand : CliktCommand(
 }
 
 fun main(args: Array<String>) {
+    // Registro/licencia: en modo hard puede bloquear; en soft solo informa.
+    if (!licenseGate(args)) {
+        System.exit(3)
+        return
+    }
     DexShieldCli()
         .subcommands(
             ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),
             StripDebugCommand(), EncryptStringsCommand(), RenameClassesCommand(),
-            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), DisasmCommand(), ValidateCommand()
+            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), VerifyApkCommand(), EncryptNativesCommand(), DisasmCommand(), ValidateCommand()
         )
         .main(args)
 }

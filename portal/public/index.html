@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DexShield — licencia gratuita</title>
+<style>
+  :root { color-scheme: light dark; --bg:#0b0e14; --card:#141a24; --fg:#e6e6e6; --muted:#9aa4b2; --accent:#4ea1ff; --border:#232b39; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:16px/1.5 system-ui, sans-serif; background:var(--bg); color:var(--fg);
+         display:flex; min-height:100vh; align-items:center; justify-content:center; padding:1.5rem; }
+  .card { width:100%; max-width:460px; background:var(--card); border:1px solid var(--border);
+          border-radius:14px; padding:2rem; }
+  h1 { margin:0 0 .25rem; font-size:1.4rem; }
+  p.sub { margin:0 0 1.5rem; color:var(--muted); font-size:.95rem; }
+  label { display:block; font-size:.85rem; color:var(--muted); margin:.75rem 0 .25rem; }
+  input { width:100%; padding:.6rem .7rem; border-radius:8px; border:1px solid var(--border);
+          background:#0f141d; color:var(--fg); font-size:1rem; }
+  button { margin-top:1.25rem; width:100%; padding:.7rem; border:0; border-radius:8px;
+           background:var(--accent); color:#04101f; font-weight:600; font-size:1rem; cursor:pointer; }
+  button:disabled { opacity:.6; cursor:default; }
+  .key { margin-top:1.25rem; padding:.8rem; border-radius:8px; background:#0f141d; border:1px dashed var(--accent);
+         font-family:ui-monospace, monospace; font-size:.95rem; word-break:break-all; display:none; }
+  .key.show { display:block; }
+  .note { margin-top:1.5rem; font-size:.8rem; color:var(--muted); }
+  .err { color:#ff6b6b; font-size:.9rem; margin-top:.75rem; min-height:1.2em; }
+  code { background:#0f141d; padding:.1rem .3rem; border-radius:4px; }
+</style>
+</head>
+<body>
+  <div class="card">
+    <h1>🛡️ DexShield</h1>
+    <p class="sub">Licencia <strong>gratuita</strong>. Regístrate para obtener tu key y usar la herramienta.</p>
+
+    <form id="f">
+      <label for="name">Nombre *</label>
+      <input id="name" name="name" required autocomplete="name">
+      <label for="email">Email *</label>
+      <input id="email" name="email" type="email" required autocomplete="email">
+      <label for="company">Empresa (opcional)</label>
+      <input id="company" name="company" autocomplete="organization">
+      <button id="btn" type="submit">Obtener license key</button>
+      <div class="err" id="err"></div>
+    </form>
+
+    <div class="key" id="key"></div>
+
+    <p class="note">
+      Al registrarte, DexShield sabrá quién usa la herramienta. El CLI solo envía tu key,
+      un hash del equipo, la versión y el SO — <strong>nunca</strong> tu APK, código, cadenas ni llaves.
+      Pon la key en <code>dexshield.yml</code> (<code>licensing.key</code>), en
+      <code>DEXSHIELD_LICENSE</code> o en <code>~/.dexshield/license</code>.
+    </p>
+  </div>
+
+<script>
+const f = document.getElementById('f'), btn = document.getElementById('btn');
+const errEl = document.getElementById('err'), keyEl = document.getElementById('key');
+f.addEventListener('submit', async (e) => {
+  e.preventDefault();
+  errEl.textContent = ''; keyEl.classList.remove('show'); btn.disabled = true;
+  try {
+    const body = {
+      name: document.getElementById('name').value,
+      email: document.getElementById('email').value,
+      company: document.getElementById('company').value
+    };
+    const r = await fetch('/api/register', {
+      method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body)
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error || 'Error al registrar.');
+    keyEl.textContent = (data.existing ? 'Tu key (ya registrada): ' : 'Tu license key: ') + data.key;
+    keyEl.classList.add('show');
+    f.reset();
+  } catch (ex) {
+    errEl.textContent = ex.message;
+  } finally {
+    btn.disabled = false;
+  }
+});
+</script>
+</body>
+</html>

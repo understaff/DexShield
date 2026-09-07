@@ -17,7 +17,36 @@ data class DexShieldConfig(
     val obfuscation: ObfuscationConfig = ObfuscationConfig(),
     val encryption: EncryptionConfig = EncryptionConfig(),
     val rasp: RaspConfig = RaspConfig(),
-    val debug: DebugConfig = DebugConfig()
+    val debug: DebugConfig = DebugConfig(),
+    /**
+     * Plugin SDK: nombres completos de clases `Transform` de terceros a cargar y
+     * ejecutar DESPUÉS de las fases integradas. Cada clase debe implementar
+     * [com.dexshield.core.pipeline.Transform] con constructor sin argumentos.
+     * También se autodescubren vía `ServiceLoader` los `Transform` publicados en
+     * `META-INF/services/com.dexshield.core.pipeline.Transform` del classpath.
+     */
+    val plugins: List<String> = emptyList(),
+    /** Registro/licencia gratuita: identifica quién usa DexShield. Ver [LicensingConfig]. */
+    val licensing: LicensingConfig = LicensingConfig()
+)
+
+/**
+ * Licencia/registro gratuito. DexShield es open-source, así que esto NO es DRM:
+ * sirve para registro cortés y analítica de uso. En modo `soft` nunca bloquea el
+ * build; en `hard` exige una key válida (con ventana de gracia offline para no
+ * romper CI); `off` lo desactiva. La verificación envía únicamente la key, un
+ * hash del equipo (no reversible a datos personales), la versión y el SO — nunca
+ * el APK, su código, cadenas ni material de llave.
+ */
+data class LicensingConfig(
+    /** off | soft | hard */
+    val mode: String = "soft",
+    /** Base del portal de licencias (API en `<endpoint>/api/validate`). */
+    val endpoint: String = "http://localhost:8080",
+    /** License key; si es null se busca en env `DEXSHIELD_LICENSE` o `~/.dexshield/license`. */
+    val key: String? = null,
+    /** Horas de validez de la caché offline en modo `hard` (por defecto 7 días). */
+    val offlineGraceHours: Long = 168
 )
 
 data class ProjectConfig(
@@ -36,12 +65,29 @@ data class ObfuscationConfig(
      * propio ejecutado por un intérprete embebido (VM). MVP: métodos `static`
      * aritméticos de enteros sin saltos. */
     val virtualization: VirtualizationConfig = VirtualizationConfig(),
+    /** Oculta llamadas a APIs sensibles reemplazándolas por reflexión. */
+    val apiHiding: ApiHidingConfig = ApiHidingConfig(),
     /** Ofuscación de nombres en `resources.arsc` (backend DEX / `protect-apk`). */
     val resources: ResourceObfuscationConfig = ResourceObfuscationConfig()
 )
 
+/**
+ * Ocultar llamadas a API por reflexión. Cada `target` matchea el *owner* de la
+ * llamada por nombre binario/punteado, con `**` de prefijo (`android.telephony.**`)
+ * o exacto, y opcionalmente un método concreto con `#`
+ * (`android.telephony.TelephonyManager#getDeviceId`). Solo apunta a APIs de
+ * framework/SDK (que R8 no renombra), así la reflexión por nombre es estable.
+ */
+data class ApiHidingConfig(
+    val enabled: Boolean = false,
+    val targets: List<String> = emptyList()
+)
+
 data class VirtualizationConfig(
     val enabled: Boolean = false,
+    /** Si true, solo virtualiza los métodos anotados con `@Virtualize` (código
+     *  sensible), evitando el overhead de virtualizar toda la app. */
+    val annotatedOnly: Boolean = false,
     val excludes: List<String> = emptyList()
 )
 
@@ -95,6 +141,9 @@ data class PatternFeature(
 
 data class RaspConfig(
     val enabled: Boolean = false,
+    /** Si true, el chequeo de integridad se inyecta SOLO en métodos anotados con
+     *  `@IntegrityCheck` (control fino), en vez de en todos los métodos públicos. */
+    val annotatedOnly: Boolean = false,
     val detectors: DetectorsConfig = DetectorsConfig(),
     val callback: CallbackConfig? = null,
     /** Detectores que NO crashean la app (solo reportan). */

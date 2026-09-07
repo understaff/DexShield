@@ -107,6 +107,7 @@
       <tr><td>Control-flow obfuscation</td><td class="yes">Yes — opaque predicates + junk branches</td><td>Yes</td></tr>
       <tr><td>Method virtualization</td><td class="yes">Yes — int/long, arrays, control flow, calls, constructors, fields → custom VM; R8-compatible via bytecode dispatcher; verified on real hardware</td><td>Yes — mature, broad</td></tr>
       <tr><td>White-box cryptography</td><td class="yes">White-box AES-128 (T-boxes)</td><td>Yes</td></tr>
+      <tr><td>Native library encryption</td><td class="yes">Yes — encrypt app <code>.so</code> to assets, strip plaintext, transparent <code>NativeLoader</code>; verified on real hardware</td><td>Yes</td></tr>
       <tr><td>Integrated re-signing</td><td class="no">No — sign with your own apksigner (by design)</td><td>Yes</td></tr>
       <tr><td>Configuration</td><td class="yes">Typed, human-readable YAML (config-driven protect-apk)</td><td>Config directives</td></tr>
       <tr><td>Maturity</td><td>Verified on real Android devices; pre-1.0</td><td>Mature, production</td></tr>

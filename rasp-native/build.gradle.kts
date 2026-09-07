@@ -21,3 +21,33 @@ tasks.named<Jar>("jar") {
     // Empaqueta los .so junto a la fachada para consumo tipo AAR.
     from("src/main/jniLibs") { into("lib") }
 }
+
+// --- AAR publicable (sin AGP) ---
+// Un .aar es un zip con layout fijo: AndroidManifest.xml + classes.jar + jni/<abi>/*.so.
+// Se ensambla a mano para no arrastrar el Android Gradle Plugin (ni un SDK de Android)
+// al build multi-módulo de DexShield. Consumible por una app con
+// `implementation(files("dexshield-rasp-native-<ver>.aar"))`.
+val raspClassesJar by tasks.registering(Jar::class) {
+    archiveBaseName.set("rasp-classes")
+    destinationDirectory.set(layout.buildDirectory.dir("aar-tmp"))
+    from(sourceSets["main"].output) // solo clases (la fachada NativeRasp); los .so van en jni/
+}
+
+val raspAar by tasks.registering(Zip::class) {
+    group = "build"
+    description = "Ensambla el AAR del RASP nativo (manifest + classes.jar + jni/<abi>/*.so)"
+    dependsOn(raspClassesJar)
+    archiveBaseName.set("dexshield-rasp-native")
+    archiveVersion.set(project.version.toString())
+    archiveExtension.set("aar")
+    destinationDirectory.set(layout.buildDirectory.dir("outputs/aar"))
+    isPreserveFileTimestamps = false
+    isReproducibleFileOrder = true
+
+    from("aar/AndroidManifest.xml")
+    from(raspClassesJar.flatMap { it.archiveFile }) { rename { "classes.jar" } }
+    from("src/main/jniLibs") { into("jni") } // jni/<abi>/libdexshieldrasp.so
+    doLast { logger.lifecycle("AAR -> ${archiveFile.get().asFile.absolutePath}") }
+}
+
+tasks.named("assemble") { dependsOn(raspAar) }

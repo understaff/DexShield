@@ -1,13 +1,12 @@
 # DexShield
 
-[![CI](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml/badge.svg)](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Proprietary-red.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-purple.svg)](https://kotlinlang.org)
 
-**Open-source Android code obfuscation and app-protection framework.**
-🌐 **Website:** https://garibayivan.github.io/DexShield/
+**Commercial Android code obfuscation and app-protection framework.**
+_Proprietary — use requires a license key issued by the author._
 
-> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
+> _A DexGuard-style protection suite built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), native library encryption (encrypt the app's own `.so`, strip plaintext, transparent runtime loader), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
 
 DexShield is a clean, modular, documented reimplementation of the protection
 techniques found in commercial tools like DexGuard, with a readable YAML config
@@ -87,7 +86,7 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
     component renaming + string encryption* boots and runs stably.
   - Trade-off: interpreter overhead per virtualized method — for production,
     target sensitive methods (license/signature/key-derivation) via `excludes`
-    rather than the whole app. Not yet covered: `float`/`double`, `try/catch`,
+    rather than the whole app. Not yet covered: `try/catch`,
     `invokedynamic`/lambdas, `DUP2`/`SWAP` (compound assignment).
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
@@ -95,6 +94,17 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   an `EncryptedClassLoader` that decrypts at runtime.
 - ✅ **White-box AES-128** — T-box cipher that embeds the key (`crypto` module),
   verified against standard AES and the FIPS-197 vector.
+- ✅ **Native library encryption** — the app's own `.so` files are encrypted
+  (AES-256, per-build 8-byte seed → `K = SHA-256(seed ‖ tag)`, no plaintext key)
+  into `assets/dexshield-nat/<abi>/`, the plaintext `lib/<abi>/*.so` is stripped,
+  and an injected `NativeLoader` runtime rewrites every `System.loadLibrary(name)`
+  → `NativeLoader.load(name)` at the DEX level: it decrypts the matching asset to
+  the app's `codeCacheDir` and `System.load`s it (falling back to a normal
+  `System.loadLibrary` for any lib that was not encrypted, so rewriting all calls
+  is safe). Driven by `encrypt-natives -i <apk> -o <apk> [--strip] [--no-inject]`.
+  **Verified end-to-end on real hardware** — a Verifone T650p (`armeabi-v7a`,
+  API 27) running a JNI probe with the plaintext `.so` stripped still executes the
+  native method, proving the decrypt → `System.load` → JNI-call path on ART.
 
 ### RASP (runtime application self-protection)
 
@@ -118,14 +128,38 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 - ✅ **Config-driven CLI** — a single `dexshield.yml` + `protect-apk` drives the
   whole pipeline. Subcommands: `protect`, `analyze`, `analyze-apk`,
   `protect-apk`, `strip-debug`, `encrypt-strings`, `rename-classes`,
-  `rename-members`, `rename-virtual`, `validate`.
+  `rename-members`, `rename-virtual`, `verify-apk`, `encrypt-natives`, `validate`. Plus `protect-apk --evidence <file>` writes a before/after protection report (with optional `--evidence-grep <regex>` counting sensitive DEX strings), and `verify-apk` is a post-build gate (exit != 0 if sensitive patterns remain). `protect-apk --keep-from-proguard <proguard-rules.pro>` reads the app's `-keep class` rules and applies the same keeps, so keeps live in one place (the ProGuard/R8 rules) instead of being duplicated.
 - ✅ **Gradle plugin** — `com.dexshield` (JAR pipeline) and `com.dexshield.android`
   (AGP variant hook, between compilation and R8/D8).
 - ✅ **Self-contained DEX parser** — dependency-free `.dex` reader for
   `analyze-apk` (class/method/string inventory + obfuscation heuristic).
-- ✅ **Extensible pipeline** — add a transformation by implementing an interface.
+- ✅ **Plugin SDK** — third parties extend the pipeline without touching the core.
+  Implement `com.dexshield.core.pipeline.Transform` (a no-arg-constructor class
+  with `name` / `isEnabled(config)` / `apply(pool, config)`) and register it
+  either by listing its FQN under `plugins:` in `dexshield.yml`, or by publishing
+  it on the classpath via `META-INF/services/com.dexshield.core.pipeline.Transform`
+  (auto-discovered with `ServiceLoader`). Custom transforms run after the built-in
+  phases; each decides whether to run via its own `isEnabled`.
 - ✅ **Unit & integration tests** — including real execution of the protected
   bytecode.
+
+### Licensing & activation
+
+- ✅ **License activation** — use requires a license key issued by the author. A
+  self-service portal (`portal/`, Node + SQLite, one `docker compose up`) issues
+  keys and records usage, so the author knows **who is using DexShield**. The CLI
+  reads the key from `dexshield.yml` (`licensing.key`), env `DEXSHIELD_LICENSE`, or
+  `~/.dexshield/license`, and validates it at startup.
+  - **Enforcement modes** — `licensing.mode`: `hard` (recommended for
+    distribution; requires a valid key, with an **offline-grace** cache window so
+    CI/offline builds don't break), `soft` (registers and reports but doesn't
+    block — for evaluation), or `off`.
+  - **Privacy** — activation sends only the key, a **non-reversible machine hash**
+    (SHA-256 of hostname+user+arch, truncated), the tool version and the OS name.
+    It **never** sends the APK, its code, strings or key material.
+  - **Tamper-resistance** — the plan is to distribute DexShield as closed,
+    obfuscated binaries (it protects itself) so the activation check is not
+    trivially strippable; self-obfuscation of the toolchain is on the roadmap.
 
 ---
 
@@ -203,6 +237,11 @@ rasp:
   native:
     enabled: false           # inject the native .so RASP into the APK
     injectClass: com.myapp.MainActivity   # entry class (call injected into onCreate)
+
+licensing:
+  mode: soft                 # off | soft | hard  (soft never blocks the build)
+  endpoint: http://localhost:8080        # your portal (see portal/)
+  # key: DXS-...             # or env DEXSHIELD_LICENSE / ~/.dexshield/license
 ```
 
 CLI flags **add to** the config (`--no-*` flags disable), e.g.
@@ -245,9 +284,12 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
 
 ## Known limitations
 
-- **Re-signing is intentionally out of scope** — the protected APK is left
-  unsigned; sign it with your own keystore (`apksigner`). DexShield never handles
-  key material.
+- **Re-signing is opt-in** — by default the protected APK is left unsigned. Pass
+  `--sign --ks <keystore>` to `protect-apk` and DexShield orchestrates the SDK's
+  `zipalign` + `apksigner` (found via `--build-tools`, `ANDROID_HOME`, or `PATH`).
+  DexShield never stores key material — the password goes straight to `apksigner`
+  with its own scheme (`env:` / `file:` / `pass:`), so it need not appear on the
+  command line.
 - **Reflection keep** covers name **literals**; names built dynamically at
   runtime still need an explicit `keep`.
 - **Native RASP** — anti-debug (`TracerPid`) and native signature verification
@@ -255,9 +297,17 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
   vectors (port 27042 and `/proc/self/maps` gadget/agent signatures) are validated
   on real `armeabi-v7a` hardware with the indicators simulated — no false positive
   at baseline, positive on each vector (see
-  [`rasp-native/FRIDA_VALIDATION.md`](rasp-native/FRIDA_VALIDATION.md)). Full
-  end-to-end detection of a live `frida-server` injection still needs a rooted
-  device (procedure documented).
+  [`rasp-native/FRIDA_VALIDATION.md`](rasp-native/FRIDA_VALIDATION.md)).
+  Detection of a **live, real `frida-server`** is now verified end-to-end on an
+  Android emulator via the port vector (baseline `detect()==2`, with a running
+  `frida-server` `detect()==10` = EMULATOR|HOOK). Only the maps/injection vector
+  (gadget in `/proc/self/maps`) still needs a rooted image, since `ptrace`
+  injection requires root.
+- **Single-DEX re-emit (64K)** — `encrypt-natives`' loader injection and DEX-level
+  string encryption re-emit into one DEX, so on very large multidex apps they can
+  hit the 64K method-reference limit (`Unsigned short value out of range`).
+  Split-aware writing is future work; typical agent apps (~20k methods) are well
+  under the limit.
 - **Class encryption** (JVM) is not transparent yet — encrypted classes load via
   `EncryptedClassLoader`, which must be installed at app startup; opt-in by
   pattern, and it must not encrypt the entry point.
@@ -297,6 +347,16 @@ The library modules (`dexshield-core`, `dexshield-transforms`, `dexshield-crypto
 Maven Central requires OSSRH credentials + GPG signing (provided by the
 maintainer, not versioned). The Gradle plugin publishes to the Gradle Plugin
 Portal via `com.gradle.plugin-publish`.
+
+The native RASP ships as a consumable **AAR** — `./gradlew :rasp-native:raspAar`
+assembles `dexshield-rasp-native-<version>.aar` (AndroidManifest + `classes.jar` +
+`jni/<abi>/libdexshieldrasp.so`) without pulling AGP into the build; an Android
+app consumes it with `implementation(files("dexshield-rasp-native-<ver>.aar"))`.
+
+**Releases** are automated: pushing a `vX.Y.Z` tag runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the
+CLI distribution, the Gradle-plugin JAR and the native AAR and attaches them to a
+GitHub Release.
 
 ---
 
@@ -358,7 +418,8 @@ Measured, reproducible numbers — full write-up and charts at
 | 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
 | 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
 | 5 | **Method virtualization**: full ISA (int/long/arrays/control-flow/calls/fields/constructors), R8-compatible via bytecode dispatcher | ✅ Done, verified booting on a real Verifone T650p |
-| 6 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
+| 6 | Polish: opt-in integrated re-signing ✅, native AAR ✅, native root/emulator detectors ✅, plugin SDK ✅, automated releases ✅, live-Frida detection verified on an emulator (real `frida-server`, port vector) ✅; only the maps/injection vector still needs a rooted image | ✅ Done |
+| 7 | **Native library encryption**: encrypt the app's own `.so` into assets, strip plaintext, inject `NativeLoader` + rewrite `System.loadLibrary` (DEX-level) | ✅ Done, verified end-to-end on a real Verifone T650p (`armeabi-v7a`) |
 
 ---
 
@@ -389,4 +450,7 @@ SDKs and mobile app hardening.
 
 ## License
 
-Apache License 2.0 — © 2026 Ivan Garibay (ControlPos). See [LICENSE](LICENSE).
+**Proprietary** — © 2026 Ivan Garibay. All rights reserved. Use requires an active
+license key issued by the author; see [LICENSE](LICENSE). Versions published before
+0.2.0 under Apache 2.0 remain available under those terms for that prior material
+only ([snapshot](LICENSE.apache-2.0.snapshot)). Licensing: garibay.ivan@gmail.com

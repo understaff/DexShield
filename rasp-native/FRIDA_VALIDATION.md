@@ -87,3 +87,27 @@ which needs a rooted device — the procedure below.
 Record the four `logcat` lines; that is the evidence. Until this is run on a
 device, the README states anti-Frida as *verified at the `.so` level, live
 positive detection pending* — do not claim otherwise.
+
+---
+
+## Live validation on an emulator (2026-09-07) — port vector ✅
+
+Done on the Android **emulator** (AVD `Medium_Phone_API_35`, x86_64, API 35), so
+no rooted hardware was needed for the network/port vector. A `com.dexshield.rasp.
+NativeRasp` probe (native methods + a loop over `detect()`) was run via
+`app_process`, loading a freshly-built x86_64 `libdexshieldrasp.so`.
+
+| Scenario | `detect()` | `isFridaPresent()` |
+|---|---|---|
+| Baseline (no frida-server) | `2` (FLAG_EMULATOR) | `false` |
+| **Real `frida-server` 17.17.0 running** (127.0.0.1:27042 LISTEN; host `frida` enumerated 137 processes) | **`10`** (FLAG_EMULATOR \| **FLAG_HOOK**) | **`true`** |
+
+So the native RASP detects a **live, real `frida-server`** in real time via the
+port vector (`frida_port_open`). This also live-validates the new **emulator**
+detector (`detect()==2` at baseline).
+
+Still pending: the **maps/injection** vector against a `frida-server` *injected
+into the probe process* — that needs `ptrace` (root), which the Google-Play
+emulator image blocks (`adbd cannot run as root in production builds`). Repeat on
+a `google_apis` (non-Play) emulator or a rooted device to exercise the gadget-in-
+`/proc/self/maps` path.

@@ -26,6 +26,7 @@
 - DEX-level AES-256 string encryption with an auto-injected decrypt runtime
 - resources.arsc name obfuscation with resource IDs kept intact
 - strip-debug, control-flow obfuscation, asset and class encryption, white-box AES
+- Native library encryption: encrypt the app's own .so into assets, strip plaintext, inject NativeLoader + rewrite System.loadLibrary (DEX level); verified end-to-end on a real Verifone T650p
 - Reflection/JNI-aware keep (Class.forName, getMethod/getField, native) on by default
 - Native C++/JNI RASP (.so): anti-debug (TracerPid), anti-Frida, and un-hookable
   signing-certificate verification (reads the APK v2 signing block in native code)
