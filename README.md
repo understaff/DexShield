@@ -264,9 +264,12 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
   vectors (port 27042 and `/proc/self/maps` gadget/agent signatures) are validated
   on real `armeabi-v7a` hardware with the indicators simulated — no false positive
   at baseline, positive on each vector (see
-  [`rasp-native/FRIDA_VALIDATION.md`](rasp-native/FRIDA_VALIDATION.md)). Full
-  end-to-end detection of a live `frida-server` injection still needs a rooted
-  device (procedure documented).
+  [`rasp-native/FRIDA_VALIDATION.md`](rasp-native/FRIDA_VALIDATION.md)).
+  Detection of a **live, real `frida-server`** is now verified end-to-end on an
+  Android emulator via the port vector (baseline `detect()==2`, with a running
+  `frida-server` `detect()==10` = EMULATOR|HOOK). Only the maps/injection vector
+  (gadget in `/proc/self/maps`) still needs a rooted image, since `ptrace`
+  injection requires root.
 - **Class encryption** (JVM) is not transparent yet — encrypted classes load via
   `EncryptedClassLoader`, which must be installed at app startup; opt-in by
   pattern, and it must not encrypt the entry point.
@@ -377,7 +380,7 @@ Measured, reproducible numbers — full write-up and charts at
 | 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
 | 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
 | 5 | **Method virtualization**: full ISA (int/long/arrays/control-flow/calls/fields/constructors), R8-compatible via bytecode dispatcher | ✅ Done, verified booting on a real Verifone T650p |
-| 6 | Polish: opt-in integrated re-signing ✅, native AAR ✅, native root/emulator detectors ✅, plugin SDK ✅, automated releases ✅; live-Frida validation on a rooted device still pending | 🔶 Mostly done |
+| 6 | Polish: opt-in integrated re-signing ✅, native AAR ✅, native root/emulator detectors ✅, plugin SDK ✅, automated releases ✅, live-Frida detection verified on an emulator (real `frida-server`, port vector) ✅; only the maps/injection vector still needs a rooted image | ✅ Done |
 
 ---
 
