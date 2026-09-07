@@ -281,6 +281,14 @@ class ProtectApkCommand : CliktCommand(
     private val obfuscateResources by option("--obfuscate-resources",
         help = "Ofusca los nombres en resources.arsc (IDs intactos)").flag()
     private val resourceKeep by option("--resource-keep", help = "Nombre de recurso a preservar (repetible)").multiple()
+    // --- Re-firma opt-in (orquesta zipalign+apksigner; DexShield no guarda llaves) ---
+    private val sign by option("--sign", help = "Re-firma el APK de salida con --ks (zipalign+apksigner)").flag()
+    private val ks by option("--ks", help = "Keystore para --sign").file(mustExist = true, canBeDir = false)
+    private val ksPass by option("--ks-pass", help = "Contraseña del keystore (o esquema apksigner: pass:/env:/file:/stdin)")
+    private val keyAlias by option("--key-alias", help = "Alias de la llave (opcional)")
+    private val keyPass by option("--key-pass", help = "Contraseña de la llave (opcional; o esquema apksigner)")
+    private val buildTools by option("--build-tools", help = "Ruta a build-tools/<ver> del SDK (para zipalign/apksigner)")
+        .file(mustExist = true, canBeDir = true)
 
     override fun run() {
         // Base: config YAML si se pasa; si no, todo activado. Los flags --no-*
@@ -314,8 +322,16 @@ class ProtectApkCommand : CliktCommand(
             f.writeText(r.mapping.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
             echo("  mapping → ${f.path}")
         }
-        if (r.apk.signatureRemoved) {
-            echo("⚠ Firma v1 eliminada. Re-firma antes de instalar:")
+        if (sign) {
+            val keystore = ks ?: throw com.github.ajalt.clikt.core.UsageError("--sign requiere --ks <keystore>")
+            try {
+                ApkSigner.sign(output, keystore, ksPass, keyAlias, keyPass, buildTools) { echo(it) }
+                echo("✓ APK firmado y listo para instalar")
+            } catch (e: ApkSigner.SignException) {
+                echo("✗ Re-firma fallida: ${e.message}", err = true)
+            }
+        } else if (r.apk.signatureRemoved) {
+            echo("⚠ Firma v1 eliminada. Re-firma antes de instalar (o usa --sign --ks tu.jks):")
             echo("    zipalign -p -f 4 ${output.name} aligned.apk && apksigner sign --ks tu.jks aligned.apk")
         }
     }

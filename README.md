@@ -245,9 +245,12 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
 
 ## Known limitations
 
-- **Re-signing is intentionally out of scope** — the protected APK is left
-  unsigned; sign it with your own keystore (`apksigner`). DexShield never handles
-  key material.
+- **Re-signing is opt-in** — by default the protected APK is left unsigned. Pass
+  `--sign --ks <keystore>` to `protect-apk` and DexShield orchestrates the SDK's
+  `zipalign` + `apksigner` (found via `--build-tools`, `ANDROID_HOME`, or `PATH`).
+  DexShield never stores key material — the password goes straight to `apksigner`
+  with its own scheme (`env:` / `file:` / `pass:`), so it need not appear on the
+  command line.
 - **Reflection keep** covers name **literals**; names built dynamically at
   runtime still need an explicit `keep`.
 - **Native RASP** — anti-debug (`TracerPid`) and native signature verification
