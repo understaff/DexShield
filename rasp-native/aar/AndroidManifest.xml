@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Manifest mínimo del AAR del RASP nativo de DexShield. Sin componentes:
+     solo declara el paquete de la librería. El .so viaja en jni/<abi>/. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.dexshield.rasp">
+    <uses-sdk android:minSdkVersion="21" />
+</manifest>

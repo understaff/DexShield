@@ -1,0 +1,51 @@
+name: Release
+
+# Publica artefactos en un GitHub Release al empujar un tag vX.Y.Z.
+on:
+  push:
+    tags: [ 'v*' ]
+
+permissions:
+  contents: write   # crear el Release y subir artefactos
+
+jobs:
+  release:
+    name: Build & publish artifacts (JDK 17)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Remove Windows-only TLS setting (no aplica en Linux)
+        run: sed -i '/trustStoreType=WINDOWS-ROOT/d' gradle.properties
+
+      - name: Build release artifacts
+        run: >
+          ./gradlew --no-daemon --stacktrace
+          :cli:distZip :cli:distTar
+          :gradle-plugin:jar
+          :rasp-native:raspAar
+
+      - name: Collect artifacts
+        run: |
+          mkdir -p dist
+          cp cli/build/distributions/*.zip dist/ 2>/dev/null || true
+          cp cli/build/distributions/*.tar dist/ 2>/dev/null || true
+          cp gradle-plugin/build/libs/*.jar dist/ 2>/dev/null || true
+          cp rasp-native/build/outputs/aar/*.aar dist/ 2>/dev/null || true
+          ls -la dist
+
+      - name: Create GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: dist/*

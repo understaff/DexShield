@@ -307,6 +307,16 @@ Maven Central requires OSSRH credentials + GPG signing (provided by the
 maintainer, not versioned). The Gradle plugin publishes to the Gradle Plugin
 Portal via `com.gradle.plugin-publish`.
 
+The native RASP ships as a consumable **AAR** — `./gradlew :rasp-native:raspAar`
+assembles `dexshield-rasp-native-<version>.aar` (AndroidManifest + `classes.jar` +
+`jni/<abi>/libdexshieldrasp.so`) without pulling AGP into the build; an Android
+app consumes it with `implementation(files("dexshield-rasp-native-<ver>.aar"))`.
+
+**Releases** are automated: pushing a `vX.Y.Z` tag runs
+[`.github/workflows/release.yml`](.github/workflows/release.yml), which builds the
+CLI distribution, the Gradle-plugin JAR and the native AAR and attaches them to a
+GitHub Release.
+
 ---
 
 ## Research
