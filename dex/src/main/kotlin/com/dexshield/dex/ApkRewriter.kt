@@ -160,10 +160,14 @@ object ApkRewriter {
      * el `.so` original de `lib/` (la app debe cargarlo con `NativeLoader.load`).
      * Devuelve cuántas librerías se cifraron. APK de salida **sin firmar**.
      */
-    fun encryptNatives(input: File, output: File, libNames: Set<String>, seed: Long, strip: Boolean): Int {
+    fun encryptNatives(
+        input: File, output: File, libNames: Set<String>, seed: Long, strip: Boolean, injectLoader: Boolean
+    ): Int {
         val key = NativeCipher.deriveKey(seed)
         val re = Regex("""lib/([^/]+)/lib([^/]+)\.so""")
+        val dexRe = Regex("""classes\d*\.dex""")
         var count = 0
+        var loaderAdded = false
         ZipFile(input).use { zip ->
             ZipOutputStream(output.outputStream().buffered()).use { out ->
                 val enc = LinkedHashMap<String, ByteArray>()
@@ -171,7 +175,7 @@ object ApkRewriter {
                 while (entries.hasMoreElements()) {
                     val e = entries.nextElement()
                     if (e.isDirectory) continue
-                    val bytes = zip.getInputStream(e).use { it.readBytes() }
+                    var bytes = zip.getInputStream(e).use { it.readBytes() }
                     val m = re.matchEntire(e.name)
                     val name = m?.groupValues?.get(2)
                     val hit = m != null && (libNames.isEmpty() || name in libNames)
@@ -181,7 +185,13 @@ object ApkRewriter {
                         count++
                         if (strip) continue // no copiar el .so en claro
                     }
-                    writeEntry(out, e.name, bytes, e.method)
+                    // Inyecta NativeLoader + reescribe System.loadLibrary en los DEX.
+                    if (injectLoader && dexRe.matchEntire(e.name) != null) {
+                        val addLoader = !loaderAdded
+                        bytes = NativeLoaderInjector.process(bytes, seed, addLoader)
+                        loaderAdded = loaderAdded || addLoader
+                    }
+                    writeEntry(out, e.name, bytes, if (dexRe.matchEntire(e.name) != null) ZipEntry.STORED else e.method)
                 }
                 for ((path, data) in enc) writeEntry(out, path, data, ZipEntry.DEFLATED)
             }

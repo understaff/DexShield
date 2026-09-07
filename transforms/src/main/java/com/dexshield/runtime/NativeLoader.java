@@ -27,12 +27,20 @@ public final class NativeLoader {
     private static final byte[] SEED = new byte[]{'D','X','S','H','N','A','T','0'};
     private static final String ASSET_DIR = "dexshield-nat";
 
-    /** Carga la librería [name] (sin 'lib' ni '.so'), descifrándola desde assets. */
+    /** Carga la librería [name] (sin 'lib' ni '.so'), descifrándola desde assets.
+     *  Si no hay asset cifrado para ella (p. ej. una lib que no se cifró), cae a
+     *  {@code System.loadLibrary}, de modo que reescribir TODAS las llamadas es seguro. */
     public static synchronized void load(String name) {
         try {
             Object ctx = currentApplication();
             String abi = primaryAbi();
-            byte[] enc = readAsset(ctx, ASSET_DIR + "/" + abi + "/" + name);
+            byte[] enc;
+            try {
+                enc = readAsset(ctx, ASSET_DIR + "/" + abi + "/" + name);
+            } catch (Exception noAsset) {
+                System.loadLibrary(name); // no cifrada: carga normal
+                return;
+            }
             byte[] so = decrypt(enc, deriveKey());
             File dir = new File(codeCacheDir(ctx), "dexshield-nat");
             dir.mkdirs();

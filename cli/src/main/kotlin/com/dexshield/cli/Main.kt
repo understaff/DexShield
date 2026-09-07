@@ -394,10 +394,12 @@ class EncryptNativesCommand : CliktCommand(
     private val strip by option("--strip", help = "Quita el .so en claro de lib/ (la app debe usar NativeLoader.load)").flag()
     private val seed by option("--seed", help = "Semilla de la clave (reproducible)").long().default(0L)
 
+    private val noInject by option("--no-inject", help = "No inyectar NativeLoader ni reescribir System.loadLibrary").flag()
+
     override fun run() {
-        val n = com.dexshield.dex.ApkRewriter.encryptNatives(input, output, lib.toSet(), seed, strip)
+        val n = com.dexshield.dex.ApkRewriter.encryptNatives(input, output, lib.toSet(), seed, strip, !noInject)
         echo("✓ Librerías nativas cifradas: $n  ->  ${output.name}")
-        if (strip) echo("  --strip activo: carga con com.dexshield.runtime.NativeLoader.load(\"<nombre>\") en vez de System.loadLibrary")
+        if (!noInject) echo("  NativeLoader inyectado + System.loadLibrary reescrito a NativeLoader.load (carga transparente)")
         echo("⚠ APK sin firmar. Re-firma con apksigner.")
     }
 }
