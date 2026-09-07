@@ -118,7 +118,7 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 - ✅ **Config-driven CLI** — a single `dexshield.yml` + `protect-apk` drives the
   whole pipeline. Subcommands: `protect`, `analyze`, `analyze-apk`,
   `protect-apk`, `strip-debug`, `encrypt-strings`, `rename-classes`,
-  `rename-members`, `rename-virtual`, `validate`.
+  `rename-members`, `rename-virtual`, `verify-apk`, `validate`. Plus `protect-apk --evidence <file>` writes a before/after protection report (with optional `--evidence-grep <regex>` counting sensitive DEX strings), and `verify-apk` is a post-build gate (exit != 0 if sensitive patterns remain).
 - ✅ **Gradle plugin** — `com.dexshield` (JAR pipeline) and `com.dexshield.android`
   (AGP variant hook, between compilation and R8/D8).
 - ✅ **Self-contained DEX parser** — dependency-free `.dex` reader for

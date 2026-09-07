@@ -4,6 +4,7 @@ import com.github.ajalt.clikt.core.CliktCommand
 import com.github.ajalt.clikt.core.subcommands
 import com.github.ajalt.clikt.parameters.options.default
 import com.github.ajalt.clikt.parameters.options.multiple
+import com.github.ajalt.clikt.parameters.types.double
 import com.github.ajalt.clikt.parameters.types.long
 import com.github.ajalt.clikt.parameters.options.flag
 import com.github.ajalt.clikt.parameters.options.option
@@ -259,6 +260,8 @@ class ProtectApkCommand : CliktCommand(
         .file(mustExist = true, canBeDir = false)
     private val keep by option("--keep", "-k", help = "Clase/patrón a excluir (repetible)").multiple()
     private val mapping by option("--mapping", "-m", help = "Ruta del mapping.txt").file()
+    private val evidence by option("--evidence", help = "Escribe un reporte de evidencia (markdown) de lo que se hizo").file()
+    private val evidenceGrep by option("--evidence-grep", help = "Regex de patrón sensible a contar antes/después en el DEX (repetible)").multiple()
     private val noRenameClasses by option("--no-rename-classes").flag()
     private val noRenameMembers by option("--no-rename-members").flag()
     private val noRenameVirtual by option("--no-rename-virtual").flag()
@@ -322,6 +325,11 @@ class ProtectApkCommand : CliktCommand(
             f.writeText(r.mapping.entries.joinToString("\n") { "${it.key} -> ${it.value}" } + "\n")
             echo("  mapping → ${f.path}")
         }
+        evidence?.let { f ->
+            f.parentFile?.mkdirs()
+            f.writeText(com.dexshield.dex.EvidenceReport.build(input, output, r, evidenceGrep))
+            echo("  evidencia → ${f.path}")
+        }
         if (sign) {
             val keystore = ks ?: throw com.github.ajalt.clikt.core.UsageError("--sign requiere --ks <keystore>")
             try {
@@ -334,6 +342,31 @@ class ProtectApkCommand : CliktCommand(
             echo("⚠ Firma v1 eliminada. Re-firma antes de instalar (o usa --sign --ks tu.jks):")
             echo("    zipalign -p -f 4 ${output.name} aligned.apk && apksigner sign --ks tu.jks aligned.apk")
         }
+    }
+}
+
+/**
+ * `dexshield verify-apk -i out.apk [--grep <regex>]` — test post-compilación:
+ * verifica que el APK está protegido (nombres ofuscados por encima de un umbral
+ * y sin patrones sensibles en las cadenas). Sale con código != 0 si falla, para
+ * usarse como puerta en un build/CI.
+ */
+class VerifyApkCommand : CliktCommand(
+    name = "verify-apk",
+    help = "Verifica que un APK está protegido (nombres ofuscados + sin patrones sensibles). Sale != 0 si falla."
+) {
+    private val input by option("--input", "-i", help = "APK a verificar")
+        .file(mustExist = true, canBeDir = false).required()
+    private val minObfuscation by option("--min-obfuscation",
+        help = "Proporción mínima de nombres ofuscados [0.0-1.0] (0 = informativo, def)").double().default(0.0)
+    private val grep by option("--grep",
+        help = "Regex de patrón sensible que NO debe aparecer en el DEX (repetible)").multiple()
+
+    override fun run() {
+        val (ok, report) = com.dexshield.dex.EvidenceReport.verify(input, minObfuscation, grep)
+        echo(report)
+        echo(if (ok) "✓ verify-apk: PROTEGIDO" else "✗ verify-apk: NO PROTEGIDO")
+        if (!ok) throw com.github.ajalt.clikt.core.ProgramResult(1)
     }
 }
 
@@ -379,7 +412,7 @@ fun main(args: Array<String>) {
         .subcommands(
             ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),
             StripDebugCommand(), EncryptStringsCommand(), RenameClassesCommand(),
-            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), DisasmCommand(), ValidateCommand()
+            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), VerifyApkCommand(), DisasmCommand(), ValidateCommand()
         )
         .main(args)
 }
