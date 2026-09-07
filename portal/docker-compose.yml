@@ -1,0 +1,17 @@
+services:
+  portal:
+    build: .
+    image: dexshield-portal:latest
+    container_name: dexshield-portal
+    restart: unless-stopped
+    ports:
+      - "8080:8080"
+    environment:
+      # Token para /admin y /api/stats. Cámbialo por uno propio (secreto).
+      ADMIN_TOKEN: "${DEXSHIELD_ADMIN_TOKEN:-cambia-este-token}"
+      DB_PATH: /data/dexshield.db
+    volumes:
+      - dexshield-data:/data
+
+volumes:
+  dexshield-data:

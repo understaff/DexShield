@@ -11,8 +11,30 @@ import com.github.ajalt.clikt.parameters.options.option
 import com.github.ajalt.clikt.parameters.options.required
 import com.github.ajalt.clikt.parameters.types.file
 import com.dexshield.core.config.ConfigParser
+import com.dexshield.core.config.LicensingConfig
+import com.dexshield.core.license.LicenseClient
 import com.dexshield.transforms.DexShield
 import java.io.File
+
+/** Versión de la herramienta reportada al portal de licencias. */
+private const val DEXSHIELD_VERSION = "0.2.0"
+
+/**
+ * Verificación de registro/licencia antes de ejecutar cualquier subcomando.
+ * Lee `licensing:` de un `dexshield.yml` en el directorio actual si existe; si no,
+ * usa el modo `soft` por defecto (nunca bloquea). Solo bloquea en modo `hard`.
+ */
+private fun licenseGate(args: Array<String>): Boolean {
+    // `--config <f>` / `-c <f>` si viene en los args; si no, ./dexshield.yml.
+    val idx = args.indexOfFirst { it == "--config" || it == "-c" }
+    val cfgFile = if (idx >= 0 && idx + 1 < args.size) File(args[idx + 1]) else File("dexshield.yml")
+    val licensing = try {
+        if (cfgFile.isFile) ConfigParser().parse(cfgFile).licensing else LicensingConfig()
+    } catch (_: Exception) { LicensingConfig() }
+    val r = LicenseClient.check(licensing, DEXSHIELD_VERSION)
+    if (r.message.isNotBlank()) System.err.println(r.message)
+    return r.allowed
+}
 
 /**
  * CLI de DexShield. Equivalente al entry point `avQ` de DexGuard, pero con
@@ -442,6 +464,11 @@ class ValidateCommand : CliktCommand(
 }
 
 fun main(args: Array<String>) {
+    // Registro/licencia: en modo hard puede bloquear; en soft solo informa.
+    if (!licenseGate(args)) {
+        System.exit(3)
+        return
+    }
     DexShieldCli()
         .subcommands(
             ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),

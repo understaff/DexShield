@@ -25,7 +25,28 @@ data class DexShieldConfig(
      * También se autodescubren vía `ServiceLoader` los `Transform` publicados en
      * `META-INF/services/com.dexshield.core.pipeline.Transform` del classpath.
      */
-    val plugins: List<String> = emptyList()
+    val plugins: List<String> = emptyList(),
+    /** Registro/licencia gratuita: identifica quién usa DexShield. Ver [LicensingConfig]. */
+    val licensing: LicensingConfig = LicensingConfig()
+)
+
+/**
+ * Licencia/registro gratuito. DexShield es open-source, así que esto NO es DRM:
+ * sirve para registro cortés y analítica de uso. En modo `soft` nunca bloquea el
+ * build; en `hard` exige una key válida (con ventana de gracia offline para no
+ * romper CI); `off` lo desactiva. La verificación envía únicamente la key, un
+ * hash del equipo (no reversible a datos personales), la versión y el SO — nunca
+ * el APK, su código, cadenas ni material de llave.
+ */
+data class LicensingConfig(
+    /** off | soft | hard */
+    val mode: String = "soft",
+    /** Base del portal de licencias (API en `<endpoint>/api/validate`). */
+    val endpoint: String = "http://localhost:8080",
+    /** License key; si es null se busca en env `DEXSHIELD_LICENSE` o `~/.dexshield/license`. */
+    val key: String? = null,
+    /** Horas de validez de la caché offline en modo `hard` (por defecto 7 días). */
+    val offlineGraceHours: Long = 168
 )
 
 data class ProjectConfig(

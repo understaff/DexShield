@@ -144,6 +144,24 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 - ✅ **Unit & integration tests** — including real execution of the protected
   bytecode.
 
+### Free registration / licensing
+
+- ✅ **Free license portal** — a self-service portal (`portal/`, Node + SQLite,
+  one `docker compose up`) issues a free *license key* on registration and records
+  usage, so the author can see **who is using DexShield**. The CLI reads the key
+  from `dexshield.yml` (`licensing.key`), env `DEXSHIELD_LICENSE`, or
+  `~/.dexshield/license`, and checks it at startup.
+  - **Configurable enforcement** — `licensing.mode`: `soft` (default; registers
+    and reports but **never blocks** the build), `hard` (requires a valid key,
+    with an **offline-grace** cache window so CI/offline builds don't break), or
+    `off`.
+  - **Privacy** — the check sends only the key, a **non-reversible machine hash**
+    (SHA-256 of hostname+user+arch, truncated), the tool version and the OS name.
+    It **never** sends the APK, its code, strings or key material.
+  - **Honest scope** — DexShield is open-source, so this is **not DRM** (it is
+    forkable): it is courteous registration + usage analytics, not an enforceable
+    lock. Real enforcement would require shipping closed binaries.
+
 ---
 
 ## Architecture
@@ -220,6 +238,11 @@ rasp:
   native:
     enabled: false           # inject the native .so RASP into the APK
     injectClass: com.myapp.MainActivity   # entry class (call injected into onCreate)
+
+licensing:
+  mode: soft                 # off | soft | hard  (soft never blocks the build)
+  endpoint: http://localhost:8080        # your portal (see portal/)
+  # key: DXS-...             # or env DEXSHIELD_LICENSE / ~/.dexshield/license
 ```
 
 CLI flags **add to** the config (`--no-*` flags disable), e.g.
