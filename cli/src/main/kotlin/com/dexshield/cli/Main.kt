@@ -377,6 +377,31 @@ class VerifyApkCommand : CliktCommand(
     }
 }
 
+/**
+ * `dexshield encrypt-natives -i app.apk -o out.apk` — cifra las librerías nativas
+ * `lib/<abi>/lib&lt;name&gt;.so` del APK hacia `assets/dexshield-nat/` (AES). Con `--strip` quita
+ * el `.so` en claro; entonces la app debe cargarlas con
+ * `com.dexshield.runtime.NativeLoader.load("<nombre>")` en vez de
+ * `System.loadLibrary`. APK de salida **sin firmar** (re-firmar con apksigner).
+ */
+class EncryptNativesCommand : CliktCommand(
+    name = "encrypt-natives",
+    help = "Cifra las librerías nativas (.so) de un APK hacia assets (requiere NativeLoader + re-firma)"
+) {
+    private val input by option("--input", "-i").file(mustExist = true, canBeDir = false).required()
+    private val output by option("--output", "-o").file().required()
+    private val lib by option("--lib", help = "Nombre de librería a cifrar sin 'lib'/'.so' (repetible; vacío = todas)").multiple()
+    private val strip by option("--strip", help = "Quita el .so en claro de lib/ (la app debe usar NativeLoader.load)").flag()
+    private val seed by option("--seed", help = "Semilla de la clave (reproducible)").long().default(0L)
+
+    override fun run() {
+        val n = com.dexshield.dex.ApkRewriter.encryptNatives(input, output, lib.toSet(), seed, strip)
+        echo("✓ Librerías nativas cifradas: $n  ->  ${output.name}")
+        if (strip) echo("  --strip activo: carga con com.dexshield.runtime.NativeLoader.load(\"<nombre>\") en vez de System.loadLibrary")
+        echo("⚠ APK sin firmar. Re-firma con apksigner.")
+    }
+}
+
 /** `dexshield disasm -i app.apk` — desensambla el/los DEX (para análisis/benchmark). */
 class DisasmCommand : CliktCommand(
     name = "disasm",
@@ -419,7 +444,7 @@ fun main(args: Array<String>) {
         .subcommands(
             ProtectCommand(), AnalyzeCommand(), AnalyzeApkCommand(),
             StripDebugCommand(), EncryptStringsCommand(), RenameClassesCommand(),
-            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), VerifyApkCommand(), DisasmCommand(), ValidateCommand()
+            RenameMembersCommand(), RenameVirtualCommand(), ProtectApkCommand(), VerifyApkCommand(), EncryptNativesCommand(), DisasmCommand(), ValidateCommand()
         )
         .main(args)
 }

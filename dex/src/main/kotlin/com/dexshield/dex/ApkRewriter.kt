@@ -153,6 +153,50 @@ object ApkRewriter {
         }
     }
 
+    /**
+     * Cifra las librerías nativas `lib/<abi>/lib<name>.so` del APK hacia
+     * `assets/dexshield-nat/<abi>/<name>` (AES, [NativeCipher]). Si [libNames] no
+     * está vacío, solo cifra esas (por nombre sin `lib`/`.so`); si [strip], quita
+     * el `.so` original de `lib/` (la app debe cargarlo con `NativeLoader.load`).
+     * Devuelve cuántas librerías se cifraron. APK de salida **sin firmar**.
+     */
+    fun encryptNatives(input: File, output: File, libNames: Set<String>, seed: Long, strip: Boolean): Int {
+        val key = NativeCipher.deriveKey(seed)
+        val re = Regex("""lib/([^/]+)/lib([^/]+)\.so""")
+        var count = 0
+        ZipFile(input).use { zip ->
+            ZipOutputStream(output.outputStream().buffered()).use { out ->
+                val enc = LinkedHashMap<String, ByteArray>()
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val e = entries.nextElement()
+                    if (e.isDirectory) continue
+                    val bytes = zip.getInputStream(e).use { it.readBytes() }
+                    val m = re.matchEntire(e.name)
+                    val name = m?.groupValues?.get(2)
+                    val hit = m != null && (libNames.isEmpty() || name in libNames)
+                    if (hit) {
+                        val abi = m!!.groupValues[1]
+                        enc["assets/dexshield-nat/$abi/$name"] = NativeCipher.encrypt(bytes, key)
+                        count++
+                        if (strip) continue // no copiar el .so en claro
+                    }
+                    writeEntry(out, e.name, bytes, e.method)
+                }
+                for ((path, data) in enc) writeEntry(out, path, data, ZipEntry.DEFLATED)
+            }
+        }
+        return count
+    }
+
+    private fun writeEntry(out: ZipOutputStream, name: String, bytes: ByteArray, method: Int) {
+        val ne = ZipEntry(name).apply {
+            this.method = method
+            if (method == ZipEntry.STORED) { size = bytes.size.toLong(); compressedSize = bytes.size.toLong(); crc = crc32(bytes) }
+        }
+        out.putNextEntry(ne); out.write(bytes); out.closeEntry()
+    }
+
     /** Conveniencia: elimina la información de depuración de todos los DEX del APK. */
     fun stripDebugInfo(input: File, output: File): ApkRewriteResult =
         rewriteDex(input, output) { DexMutator.stripDebugInfo(it) }
