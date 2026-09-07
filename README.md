@@ -7,7 +7,7 @@
 **Open-source Android code obfuscation and app-protection framework.**
 🌐 **Website:** https://garibayivan.github.io/DexShield/
 
-> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
+> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), native library encryption (encrypt the app's own `.so`, strip plaintext, transparent runtime loader), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
 
 DexShield is a clean, modular, documented reimplementation of the protection
 techniques found in commercial tools like DexGuard, with a readable YAML config
@@ -95,6 +95,17 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   an `EncryptedClassLoader` that decrypts at runtime.
 - ✅ **White-box AES-128** — T-box cipher that embeds the key (`crypto` module),
   verified against standard AES and the FIPS-197 vector.
+- ✅ **Native library encryption** — the app's own `.so` files are encrypted
+  (AES-256, per-build 8-byte seed → `K = SHA-256(seed ‖ tag)`, no plaintext key)
+  into `assets/dexshield-nat/<abi>/`, the plaintext `lib/<abi>/*.so` is stripped,
+  and an injected `NativeLoader` runtime rewrites every `System.loadLibrary(name)`
+  → `NativeLoader.load(name)` at the DEX level: it decrypts the matching asset to
+  the app's `codeCacheDir` and `System.load`s it (falling back to a normal
+  `System.loadLibrary` for any lib that was not encrypted, so rewriting all calls
+  is safe). Driven by `encrypt-natives -i <apk> -o <apk> [--strip] [--no-inject]`.
+  **Verified end-to-end on real hardware** — a Verifone T650p (`armeabi-v7a`,
+  API 27) running a JNI probe with the plaintext `.so` stripped still executes the
+  native method, proving the decrypt → `System.load` → JNI-call path on ART.
 
 ### RASP (runtime application self-protection)
 
@@ -270,6 +281,11 @@ prefer disabling name obfuscation and keeping string encryption + control-flow.
   `frida-server` `detect()==10` = EMULATOR|HOOK). Only the maps/injection vector
   (gadget in `/proc/self/maps`) still needs a rooted image, since `ptrace`
   injection requires root.
+- **Single-DEX re-emit (64K)** — `encrypt-natives`' loader injection and DEX-level
+  string encryption re-emit into one DEX, so on very large multidex apps they can
+  hit the 64K method-reference limit (`Unsigned short value out of range`).
+  Split-aware writing is future work; typical agent apps (~20k methods) are well
+  under the limit.
 - **Class encryption** (JVM) is not transparent yet — encrypted classes load via
   `EncryptedClassLoader`, which must be installed at app startup; opt-in by
   pattern, and it must not encrypt the entry point.
@@ -381,6 +397,7 @@ Measured, reproducible numbers — full write-up and charts at
 | 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
 | 5 | **Method virtualization**: full ISA (int/long/arrays/control-flow/calls/fields/constructors), R8-compatible via bytecode dispatcher | ✅ Done, verified booting on a real Verifone T650p |
 | 6 | Polish: opt-in integrated re-signing ✅, native AAR ✅, native root/emulator detectors ✅, plugin SDK ✅, automated releases ✅, live-Frida detection verified on an emulator (real `frida-server`, port vector) ✅; only the maps/injection vector still needs a rooted image | ✅ Done |
+| 7 | **Native library encryption**: encrypt the app's own `.so` into assets, strip plaintext, inject `NativeLoader` + rewrite `System.loadLibrary` (DEX-level) | ✅ Done, verified end-to-end on a real Verifone T650p (`armeabi-v7a`) |
 
 ---
 
