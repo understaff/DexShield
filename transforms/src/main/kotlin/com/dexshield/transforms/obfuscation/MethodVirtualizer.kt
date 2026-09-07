@@ -6,9 +6,11 @@ import com.dexshield.core.config.KeepRules
 import com.dexshield.core.pipeline.Transform
 import org.apache.logging.log4j.LogManager
 import org.objectweb.asm.ClassWriter
+import org.objectweb.asm.Handle
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
 import org.objectweb.asm.tree.AbstractInsnNode
+import org.objectweb.asm.tree.InvokeDynamicInsnNode
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.IincInsnNode
@@ -75,6 +77,7 @@ class MethodVirtualizer : Transform {
         const val I2F = 83; const val I2D = 84; const val L2F = 85; const val L2D = 86; const val F2I = 87
         const val F2L = 88; const val F2D = 89; const val D2I = 90; const val D2L = 91; const val D2F = 92
         const val ATHROW = 93
+        const val CONCAT = 94
 
         const val VM_OWNER = "vmrt/V"
         const val BOOLEAN = "java/lang/Boolean"
@@ -352,8 +355,40 @@ class MethodVirtualizer : Transform {
                 classifyInvoke(insn as MethodInsnNode, externTable)
             Opcodes.GETSTATIC, Opcodes.GETFIELD, Opcodes.PUTSTATIC, Opcodes.PUTFIELD ->
                 classifyField(insn as FieldInsnNode, externTable)
+            Opcodes.INVOKEDYNAMIC -> classifyIndy(insn as InvokeDynamicInsnNode, poolTable)
             else -> null
         }
+    }
+
+    /** Tipos de arg de concat que `String.valueOf(Object)` formatea igual que la
+     *  concatenación real (los valores viajan boxeados en la VM). */
+    private val concatArgOk = setOf(Type.INT, Type.LONG, Type.FLOAT, Type.DOUBLE, Type.OBJECT, Type.ARRAY)
+
+    /** `invokedynamic` de `StringConcatFactory` (makeConcat[WithConstants]) -> CONCAT.
+     *  Hornea las constantes en una "recipe" (`\u0001` = arg dinámico) guardada en el
+     *  pool; el resto de opcodes no-indy siguen sin soportarse. */
+    private fun classifyIndy(insn: InvokeDynamicInsnNode, poolTable: LinkedHashMap<Any, Int>): Emit? {
+        val bsm: Handle = insn.bsm ?: return null
+        if (bsm.owner != "java/lang/invoke/StringConcatFactory") return null
+        val withConst = insn.name == "makeConcatWithConstants"
+        if (!withConst && insn.name != "makeConcat") return null
+        val argTypes = Type.getArgumentTypes(insn.desc)
+        if (argTypes.any { it.sort !in concatArgOk }) return null
+        if (Type.getReturnType(insn.desc).internalName != "java/lang/String") return null
+        val n = argTypes.size
+        val recipe = if (withConst) {
+            val r0 = insn.bsmArgs.getOrNull(0) as? String ?: return null
+            val sb = StringBuilder()
+            var ci = 1
+            for (ch in r0) when (ch.code) {
+                1 -> sb.append(1.toChar())                                   // arg dinámico
+                2 -> sb.append((insn.bsmArgs.getOrNull(ci++) ?: return null).toString()) // hornea constante
+                else -> sb.append(ch)                                            // texto literal
+            }
+            sb.toString()
+        } else 1.toChar().toString().repeat(n)
+        val idx = poolTable.getOrPut(recipe) { poolTable.size }
+        return Emit(3) { listOf(CONCAT, idx, n) }
     }
 
     private fun jump(vmOp: Int, insn: AbstractInsnNode): Emit {

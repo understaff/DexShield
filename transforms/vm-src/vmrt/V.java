@@ -17,7 +17,8 @@ package vmrt;
  *   36 POP 37 DUP 38 CHECKCAST(no-op) 39 NEW(marcador) · 40 idx n CALLV (void) ·
  *   44 idx n INIT (new+<init> vía disp, sustituye marcador) · 45..57 long ·
  *   58..62 conv (I2L L2I I2B I2C I2S) · 63 NEWARRAY 64 ARRAYLENGTH 65 AGET 66 APUT
- *   · 67..92 float/double (arit/cmp/conv) · 93 ATHROW
+ *   · 67..92 float/double (arit/cmp/conv) · 93 ATHROW · 94 recipeIdx n CONCAT
+ *     (string-concat de invokedynamic: recipe con  = arg dinámico y constantes horneadas)
  *
  * try/catch: `handlers` = grupos "start,end,handler,typeIdx" (por '|'); cada paso
  * va en try/catch, y al lanzarse una excepción se busca el handler cuyo rango cubre
@@ -220,6 +221,20 @@ public final class V {
                 case 91: st[sp - 1] = (long) dv(st[sp - 1]); break;    // D2L
                 case 92: st[sp - 1] = (float) dv(st[sp - 1]); break;   // D2F
                 case 93: sneaky((Throwable) st[--sp]); break;          // ATHROW
+                case 94: {                                             // CONCAT recipeIdx n
+                    String recipe = (String) pool[Integer.parseInt(t[i++])];
+                    int n = Integer.parseInt(t[i++]);
+                    Object[] a = new Object[n];
+                    for (int k = n - 1; k >= 0; k--) a[k] = st[--sp];
+                    StringBuilder sb = new StringBuilder();
+                    int ai = 0;
+                    for (int c = 0; c < recipe.length(); c++) {
+                        char ch = recipe.charAt(c);
+                        if (ch == 1) sb.append(String.valueOf(a[ai++])); // '' = arg dinámico
+                        else sb.append(ch);
+                    }
+                    st[sp++] = sb.toString();
+                } break;
                 default: throw new IllegalStateException("bad op " + op);
             }
           } catch (Throwable ex) {

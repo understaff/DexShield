@@ -89,8 +89,12 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
     rather than the whole app. **`try/catch` is supported** — exception handlers
     are translated to a VM handler table and the interpreter dispatches by catch
     type via the same R8-safe dispatcher (`instanceof`, no name lookup), so methods
-    that catch/`throw` (like license/signature logic) virtualize too. Not yet
-    covered: `invokedynamic`/lambdas, `DUP2`/`SWAP` (compound assignment).
+    that catch/`throw` (like license/signature logic) virtualize too. **String
+    concatenation is supported** — `invokedynamic` to `StringConcatFactory`
+    (`makeConcat`/`makeConcatWithConstants`, i.e. Kotlin/javac string templates and
+    `+`) is translated to a VM `CONCAT` op that bakes the constants into a recipe
+    and interleaves the dynamic args. Not yet covered: `boolean`/`char` stack type,
+    other `invokedynamic` (lambdas), `DUP2`/`SWAP` (compound assignment).
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
 - ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +
