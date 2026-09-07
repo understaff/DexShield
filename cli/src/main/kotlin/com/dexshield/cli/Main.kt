@@ -259,6 +259,9 @@ class ProtectApkCommand : CliktCommand(
     private val config by option("--config", "-c", help = "dexshield.yml (deriva las opciones)")
         .file(mustExist = true, canBeDir = false)
     private val keep by option("--keep", "-k", help = "Clase/patrón a excluir (repetible)").multiple()
+    private val keepFromProguard by option("--keep-from-proguard",
+        help = "Lee los -keep class de un proguard-rules.pro y aplica los mismos keeps (repetible)")
+        .file(mustExist = true, canBeDir = false).multiple()
     private val mapping by option("--mapping", "-m", help = "Ruta del mapping.txt").file()
     private val evidence by option("--evidence", help = "Escribe un reporte de evidencia (markdown) de lo que se hizo").file()
     private val evidenceGrep by option("--evidence-grep", help = "Regex de patrón sensible a contar antes/después en el DEX (repetible)").multiple()
@@ -314,9 +317,13 @@ class ProtectApkCommand : CliktCommand(
             targetStrings = base.targetStrings || targetStrings,
             obfuscateResources = base.obfuscateResources || obfuscateResources,
             resourceKeep = (base.resourceKeep + resourceKeep).distinct(),
-            keep = (base.keep + keep).distinct(),
+            keep = (base.keep + keep + com.dexshield.dex.ProguardKeepParser.keepPatterns(keepFromProguard)).distinct(),
             seed = seed ?: base.seed
         )
+        if (keepFromProguard.isNotEmpty()) {
+            val derived = com.dexshield.dex.ProguardKeepParser.keepPatterns(keepFromProguard)
+            echo("  keeps desde proguard (${keepFromProguard.joinToString { it.name }}): ${derived.size} -> ${derived.take(6).joinToString()}${if (derived.size > 6) " …" else ""}")
+        }
         val r = com.dexshield.dex.ApkProtector.protect(input, output, opts)
         val s = r.stats
         echo("✓ Protegido: ${output.name}")
