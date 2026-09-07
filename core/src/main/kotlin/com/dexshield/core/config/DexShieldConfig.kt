@@ -44,8 +44,22 @@ data class ObfuscationConfig(
      * propio ejecutado por un intérprete embebido (VM). MVP: métodos `static`
      * aritméticos de enteros sin saltos. */
     val virtualization: VirtualizationConfig = VirtualizationConfig(),
+    /** Oculta llamadas a APIs sensibles reemplazándolas por reflexión. */
+    val apiHiding: ApiHidingConfig = ApiHidingConfig(),
     /** Ofuscación de nombres en `resources.arsc` (backend DEX / `protect-apk`). */
     val resources: ResourceObfuscationConfig = ResourceObfuscationConfig()
+)
+
+/**
+ * Ocultar llamadas a API por reflexión. Cada `target` matchea el *owner* de la
+ * llamada por nombre binario/punteado, con `**` de prefijo (`android.telephony.**`)
+ * o exacto, y opcionalmente un método concreto con `#`
+ * (`android.telephony.TelephonyManager#getDeviceId`). Solo apunta a APIs de
+ * framework/SDK (que R8 no renombra), así la reflexión por nombre es estable.
+ */
+data class ApiHidingConfig(
+    val enabled: Boolean = false,
+    val targets: List<String> = emptyList()
 )
 
 data class VirtualizationConfig(

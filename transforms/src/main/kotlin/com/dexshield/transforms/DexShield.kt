@@ -8,6 +8,7 @@ import com.dexshield.core.pipeline.Pipeline
 import com.dexshield.transforms.encryption.AssetEncryptor
 import com.dexshield.transforms.encryption.ClassEncryptor
 import com.dexshield.transforms.encryption.StringEncryptor
+import com.dexshield.transforms.obfuscation.ApiHider
 import com.dexshield.transforms.obfuscation.ControlFlowObfuscator
 import com.dexshield.transforms.obfuscation.MethodVirtualizer
 import com.dexshield.transforms.obfuscation.MappingWriter
@@ -35,6 +36,7 @@ class DexShield(private val config: DexShieldConfig) {
     private val log = LogManager.getLogger(DexShield::class.java)
     private val nameObfuscator = NameObfuscator()
     private val methodVirtualizer = MethodVirtualizer()
+    private val apiHider = ApiHider()
     private val stringEncryptor = StringEncryptor()
     private val controlFlowObfuscator = ControlFlowObfuscator()
     private val assetEncryptor = AssetEncryptor()
@@ -51,6 +53,7 @@ class DexShield(private val config: DexShieldConfig) {
         val pipeline = Pipeline(config)
             .register(nameObfuscator)
             .register(methodVirtualizer)
+            .register(apiHider)
             .register(stringEncryptor)
             .register(controlFlowObfuscator)
             .register(assetEncryptor)
@@ -87,6 +90,7 @@ class DexShield(private val config: DexShieldConfig) {
         val pipeline = Pipeline(config)
             .register(nameObfuscator)
             .register(methodVirtualizer)
+            .register(apiHider)
             .register(stringEncryptor)
             .register(controlFlowObfuscator)
             .register(assetEncryptor)
