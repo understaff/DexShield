@@ -377,7 +377,7 @@ Measured, reproducible numbers — full write-up and charts at
 | 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
 | 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
 | 5 | **Method virtualization**: full ISA (int/long/arrays/control-flow/calls/fields/constructors), R8-compatible via bytecode dispatcher | ✅ Done, verified booting on a real Verifone T650p |
-| 6 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
+| 6 | Polish: opt-in integrated re-signing ✅, native AAR ✅, native root/emulator detectors ✅, plugin SDK ✅, automated releases ✅; live-Frida validation on a rooted device still pending | 🔶 Mostly done |
 
 ---
 
