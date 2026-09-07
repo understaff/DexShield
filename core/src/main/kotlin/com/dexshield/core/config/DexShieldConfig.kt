@@ -120,6 +120,9 @@ data class PatternFeature(
 
 data class RaspConfig(
     val enabled: Boolean = false,
+    /** Si true, el chequeo de integridad se inyecta SOLO en métodos anotados con
+     *  `@IntegrityCheck` (control fino), en vez de en todos los métodos públicos. */
+    val annotatedOnly: Boolean = false,
     val detectors: DetectorsConfig = DetectorsConfig(),
     val callback: CallbackConfig? = null,
     /** Detectores que NO crashean la app (solo reportan). */

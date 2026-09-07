@@ -68,7 +68,7 @@ class RaspInjector : Transform {
             if (programClass.name == callbackOwner) continue
 
             for (method in programClass.node.methods) {
-                if (shouldInject(method)) {
+                if (shouldInject(method, config)) {
                     injectCheck(method, callbackOwner, callbackMethod)
                     injectedCount++
                 }
@@ -94,12 +94,19 @@ class RaspInjector : Transform {
         return pool
     }
 
-    private fun shouldInject(method: MethodNode): Boolean {
+    private fun shouldInject(method: MethodNode, config: DexShieldConfig): Boolean {
         val access = method.access
         if (access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return false
+        if (method.name == "<init>" || method.name == "<clinit>") return false
+        // @DexShieldKeep excluye del RASP; el resto según modo.
+        if (com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.KEEP)) return false
+        if (config.rasp.annotatedOnly) {
+            // Control fino: solo métodos @IntegrityCheck (de cualquier visibilidad).
+            return com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.INTEGRITY)
+        }
+        // Modo por defecto: esparcido en todos los métodos públicos de instancia.
         if (access and Opcodes.ACC_PUBLIC == 0) return false
         if (access and Opcodes.ACC_STATIC != 0) return false
-        if (method.name == "<init>" || method.name == "<clinit>") return false
         return true
     }
 

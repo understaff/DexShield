@@ -12,6 +12,7 @@ import org.objectweb.asm.tree.MethodNode
 object Annotations {
     const val KEEP = "Lcom/dexshield/annotations/DexShieldKeep;"
     const val VIRTUALIZE = "Lcom/dexshield/annotations/Virtualize;"
+    const val INTEGRITY = "Lcom/dexshield/annotations/IntegrityCheck;"
 
     private fun has(vararg lists: List<AnnotationNode>?, desc: String) =
         lists.any { l -> l?.any { it.desc == desc } == true }
