@@ -1,13 +1,12 @@
 # DexShield
 
-[![CI](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml/badge.svg)](https://github.com/garibayivan/DexShield/actions/workflows/ci.yml)
-[![License](https://img.shields.io/badge/license-Apache%202.0-blue.svg)](LICENSE)
+[![License](https://img.shields.io/badge/license-Proprietary-red.svg)](LICENSE)
 [![Kotlin](https://img.shields.io/badge/Kotlin-1.9.24-purple.svg)](https://kotlinlang.org)
 
-**Open-source Android code obfuscation and app-protection framework.**
-🌐 **Website:** https://garibayivan.github.io/DexShield/
+**Commercial Android code obfuscation and app-protection framework.**
+_Proprietary — use requires a license key issued by the author._
 
-> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), native library encryption (encrypt the app's own `.so`, strip plaintext, transparent runtime loader), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
+> _A DexGuard-style protection suite built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), native library encryption (encrypt the app's own `.so`, strip plaintext, transparent runtime loader), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
 
 DexShield is a clean, modular, documented reimplementation of the protection
 techniques found in commercial tools like DexGuard, with a readable YAML config
@@ -144,23 +143,23 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 - ✅ **Unit & integration tests** — including real execution of the protected
   bytecode.
 
-### Free registration / licensing
+### Licensing & activation
 
-- ✅ **Free license portal** — a self-service portal (`portal/`, Node + SQLite,
-  one `docker compose up`) issues a free *license key* on registration and records
-  usage, so the author can see **who is using DexShield**. The CLI reads the key
-  from `dexshield.yml` (`licensing.key`), env `DEXSHIELD_LICENSE`, or
-  `~/.dexshield/license`, and checks it at startup.
-  - **Configurable enforcement** — `licensing.mode`: `soft` (default; registers
-    and reports but **never blocks** the build), `hard` (requires a valid key,
-    with an **offline-grace** cache window so CI/offline builds don't break), or
-    `off`.
-  - **Privacy** — the check sends only the key, a **non-reversible machine hash**
+- ✅ **License activation** — use requires a license key issued by the author. A
+  self-service portal (`portal/`, Node + SQLite, one `docker compose up`) issues
+  keys and records usage, so the author knows **who is using DexShield**. The CLI
+  reads the key from `dexshield.yml` (`licensing.key`), env `DEXSHIELD_LICENSE`, or
+  `~/.dexshield/license`, and validates it at startup.
+  - **Enforcement modes** — `licensing.mode`: `hard` (recommended for
+    distribution; requires a valid key, with an **offline-grace** cache window so
+    CI/offline builds don't break), `soft` (registers and reports but doesn't
+    block — for evaluation), or `off`.
+  - **Privacy** — activation sends only the key, a **non-reversible machine hash**
     (SHA-256 of hostname+user+arch, truncated), the tool version and the OS name.
     It **never** sends the APK, its code, strings or key material.
-  - **Honest scope** — DexShield is open-source, so this is **not DRM** (it is
-    forkable): it is courteous registration + usage analytics, not an enforceable
-    lock. Real enforcement would require shipping closed binaries.
+  - **Tamper-resistance** — the plan is to distribute DexShield as closed,
+    obfuscated binaries (it protects itself) so the activation check is not
+    trivially strippable; self-obfuscation of the toolchain is on the roadmap.
 
 ---
 
@@ -451,4 +450,7 @@ SDKs and mobile app hardening.
 
 ## License
 
-Apache License 2.0 — © 2026 Ivan Garibay (ControlPos). See [LICENSE](LICENSE).
+**Proprietary** — © 2026 Ivan Garibay. All rights reserved. Use requires an active
+license key issued by the author; see [LICENSE](LICENSE). Versions published before
+0.2.0 under Apache 2.0 remain available under those terms for that prior material
+only ([snapshot](LICENSE.apache-2.0.snapshot)). Licensing: garibay.ivan@gmail.com
