@@ -96,7 +96,7 @@
 <section>
   <h2>Where DexShield does <em>not</em> compete (honestly)</h2>
   <ul>
-    <li><span class="warn">~</span> <strong>Method virtualization</strong> — DexShield now ships an <em>MVP</em> VM (integer-arithmetic static methods compile to a custom bytecode run by an embedded interpreter); DexGuard's is mature and far broader.</li>
+    <li><span class="yes">✓</span> <strong>Method virtualization</strong> — DexShield compiles eligible methods to a custom VM program run by an embedded interpreter: the original logic disappears. The ISA covers <em>int/long</em> arithmetic, arrays, full control flow, method calls, constructors and fields, and it is <strong>R8-compatible</strong> (external references go through a synthetic bytecode dispatcher, not reflection). Verified booting a full app with virtualization + R8 on a real Verifone T650p. DexGuard's remains more mature/broad, but the core is here and it works alongside R8.</li>
     <li><span class="no">–</span> <strong>iOS</strong> — covered by iXGuard/others; DexShield is Android-only.</li>
     <li><span class="no">–</span> <strong>Enterprise wrap</strong> — 24/7 support, SLAs, certifications, no-code onboarding (Appdome) and a 900-customer track record.</li>
   </ul>

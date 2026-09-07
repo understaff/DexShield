@@ -66,7 +66,15 @@ object ReflectionKeep {
                             val binary = if ('/' in v) v.replace('/', '.') else v
                             if (binary in definedBinary) classKeep.add(binary)
                         }
-                        is MethodReference -> if (ref.name in MEMBER_LOOKUPS) usesMemberLookup = true
+                        is MethodReference -> {
+                            if (ref.name in MEMBER_LOOKUPS) usesMemberLookup = true
+                            // (4) Atomic*FieldUpdater.newUpdater(tclass[, vclass], "campo"):
+                            // el nombre del campo viaja como literal String y se resuelve por
+                            // reflexión. Renombrar ese campo -> NoSuchFieldException. Es el
+                            // patrón de kotlinx.atomicfu/corrutinas (campos `_state`, etc.).
+                            if (ref.name == "newUpdater" && "FieldUpdater" in ref.definingClass)
+                                usesMemberLookup = true
+                        }
                     }
                 }
                 // (3) Reflexión de MIEMBRO: si el método usa getMethod/getField,

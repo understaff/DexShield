@@ -268,6 +268,8 @@ class ProtectApkCommand : CliktCommand(
         help = "Desactiva el keep automático reflection/JNI-aware").flag()
     private val renameComponents by option("--rename-components",
         help = "También renombra Activities/Services y actualiza el manifest").flag()
+    private val flattenComponents by option("--flatten-components",
+        help = "Mueve los componentes al paquete ofuscado (o.c) en vez de conservar el paquete").flag()
     private val raspClass by option("--rasp-native",
         help = "Inyecta el RASP nativo (.so) y la llamada en <FQN>.onCreate")
     private val raspSignature by option("--rasp-signature",
@@ -294,6 +296,7 @@ class ProtectApkCommand : CliktCommand(
             stripDebug = base.stripDebug && !noStripDebug,
             autoKeepReflection = base.autoKeepReflection && !noAutoKeep,
             renameComponents = base.renameComponents || renameComponents,
+            flattenComponents = base.flattenComponents || flattenComponents,
             raspNative = base.raspNative || raspClass != null,
             raspInjectClass = raspClass ?: base.raspInjectClass,
             raspSignatureSha256 = raspSignature ?: base.raspSignatureSha256,

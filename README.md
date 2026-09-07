@@ -7,7 +7,7 @@
 **Open-source Android code obfuscation and app-protection framework.**
 🌐 **Website:** https://garibayivan.github.io/DexShield/
 
-> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
+> _A clean-room, DexGuard-style alternative built on [ASM](https://asm.ow2.io/) and [dexlib2](https://github.com/google/smali). Full name obfuscation (classes, members, virtuals and manifest components), DEX-level string encryption, resource-name obfuscation, R8-compatible method virtualization (int/long/arrays/calls/fields via a bytecode dispatcher), a native C++ RASP with un-hookable signature verification, reflection/JNI-aware keep, ReTrace mapping, a config-driven CLI and a Gradle plugin. Created by **Ivan Garibay**._
 
 DexShield is a clean, modular, documented reimplementation of the protection
 techniques found in commercial tools like DexGuard, with a readable YAML config
@@ -64,13 +64,31 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   source-file from the final DEX.
 - ✅ **Control-flow obfuscation** — opaque predicates with junk branches that
   complicate static analysis without changing behavior.
-- 🔶 **Method virtualization (MVP)** — eligible methods are translated to a
-  custom stack-VM bytecode executed by an embedded interpreter (`vmrt.V`); the
-  original logic no longer exists as readable JVM/Dalvik. Current scope: `static`
-  integer-arithmetic methods (constants, argument loads, `+ − × `, negation) with
-  no branches — a decompiler sees only `return V.run("<isa-data>", {args})`.
-  Behaviour-preserving (verified by executing virtualized vs original). Broader
-  opcode/type/branch coverage is future work; not yet DexGuard-grade.
+- ✅ **Method virtualization** — eligible methods are translated to a custom
+  stack-VM program executed by an embedded interpreter (`vmrt.V`); the original
+  logic no longer exists as readable JVM/Dalvik — a decompiler sees only
+  `return V.run("<isa-data>", …)` (and with string encryption on, the ISA program
+  itself is ciphertext). The ISA now covers **`int` and `long`** arithmetic /
+  bitwise / shifts / compares / conversions, **primitive arrays** (create, load,
+  store, length), **full control flow** (branches, loops), **method calls**
+  (static / virtual / interface / special) and **constructors**, **instance and
+  static fields**, and reference types (`null`, `String`, casts). Static **and**
+  instance methods whose params/return are `int`/`long`/reference/array qualify;
+  anything else is left intact.
+  - **R8-compatible.** External references (calls, `new`, fields) are **not**
+    resolved by name via reflection — that breaks under R8, which renames the
+    targets. Instead each virtualized class gets a synthetic **bytecode
+    dispatcher** (a `switch` of real `invoke`/`new`/`get`/`put`) that R8 renames
+    consistently, so virtualization composes with full R8 minification. Works on
+    **API 26+** (no `const-method-handle`, which needs 28).
+  - Behaviour-preserving (58 round-trip tests: arithmetic, loops, calls,
+    fields/`new`, `long`/arrays). **Verified end-to-end on real hardware** — a
+    Verifone T650p (API 27) running a full app with *virtualization + R8 +
+    component renaming + string encryption* boots and runs stably.
+  - Trade-off: interpreter overhead per virtualized method — for production,
+    target sensitive methods (license/signature/key-derivation) via `excludes`
+    rather than the whole app. Not yet covered: `float`/`double`, `try/catch`,
+    `invokedynamic`/lambdas, `DUP2`/`SWAP` (compound assignment).
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
 - ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +
@@ -339,7 +357,8 @@ Measured, reproducible numbers — full write-up and charts at
 | 2 | RASP (root/emulator/hook/tamper) + native `.so` (anti-debug, anti-Frida, signature verification) | ✅ Done, verified on real hardware |
 | 3 | Control-flow, class/asset encryption, white-box AES | ✅ Done |
 | 4 | **DEX backend**: analysis + full mutation of the final APK (names, components, resources, strings, strip-debug), config-driven `protect-apk`, reflection/JNI-aware keep | ✅ Done, verified installing real APKs on real Android devices |
-| 5 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
+| 5 | **Method virtualization**: full ISA (int/long/arrays/control-flow/calls/fields/constructors), R8-compatible via bytecode dispatcher | ✅ Done, verified booting on a real Verifone T650p |
+| 6 | Polish: integrated re-signing, native AAR, more native detectors, live-Frida validation, plugin SDK, releases | 🔶 In progress |
 
 ---
 

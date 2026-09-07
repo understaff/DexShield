@@ -33,7 +33,16 @@ class DexRenamer(
     /** Paquete destino de los nombres ofuscados. */
     private val obfuscatedPackage: String = "o",
     /** Semilla de diversificación; `null` = nombres deterministas. */
-    private val seed: Long? = null
+    private val seed: Long? = null,
+    /**
+     * Clases que SÍ se mueven al [obfuscatedPackage] en vez de conservar su
+     * paquete (aplanado real). Reservado para componentes: son `public` y el
+     * framework los invoca por métodos public/protected, así que no dependen de
+     * acceso package-private con sus vecinos. Para el resto se preserva el
+     * paquete (ver comentario en `rename`). El manifiesto se actualiza con el
+     * mapping resultante, que ya incluye el cambio de paquete.
+     */
+    private val repackage: (String) -> Boolean = { false }
 ) {
 
     /** Resultado: DEX renombrado + mapping antiguo→nuevo (nombres binarios). */
@@ -77,7 +86,10 @@ class DexRenamer(
         for (descriptor in defined.sorted()) {
             val binary = descriptorToName(descriptor)
             if (keep(binary)) continue
-            val (pkg, _) = splitDescriptor(descriptor)
+            val (origPkg, _) = splitDescriptor(descriptor)
+            // Componentes marcados: se mueven al paquete ofuscado (aplanado real).
+            // El resto conserva su paquete para no romper acceso package-private.
+            val pkg = if (repackage(binary)) obfuscatedPackage else origPkg
             val taken = takenPerPackage.getOrPut(pkg) { HashSet() }
             val gen = genPerPackage.getOrPut(pkg) {
                 NameGen(master?.let { java.util.Random(it.nextLong()) })
@@ -149,20 +161,39 @@ class DexRenamer(
             patterns: List<String>,
             obfuscatedPackage: String = "o",
             keepComponents: Boolean = true,
-            seed: Long? = null
+            seed: Long? = null,
+            flattenComponents: Boolean = false
         ): DexRenamer {
-            val exact = patterns.filterNot { it.endsWith("**") }.toSet()
-            val prefixes = patterns.filter { it.endsWith("**") }.map { it.removeSuffix("**").removeSuffix(".") }
+            val matches = patternMatcher(patterns)
             return DexRenamer(
                 keep = { name ->
                     alwaysKeep(name) ||
                         (keepComponents && isComponent(name)) ||
-                        name in exact ||
-                        prefixes.any { name == it || name.startsWith("$it.") }
+                        matches(name)
                 },
                 obfuscatedPackage = obfuscatedPackage,
-                seed = seed
+                seed = seed,
+                // Solo mueve de paquete a los componentes que además se renombran
+                // (keepComponents=false) y solo si se pidió aplanarlos.
+                repackage = { name ->
+                    flattenComponents && !keepComponents && isComponent(name) && !matches(name)
+                }
             )
+        }
+
+        /**
+         * Predicado keep por patrones de clase (nombre binario exacto, o prefijo
+         * con `**` como `com.verifone.**`). Reutilizable por los renombradores de
+         * miembro/virtual para propagar un keep de clase a TODOS sus miembros —
+         * equivale a `-keep class com.foo.** { *; }` de ProGuard/R8, necesario
+         * para clases invocadas por JNI/reflexión (el `.so` llama sus métodos por
+         * nombre). No incluye la lógica de componentes ni `alwaysKeep`.
+         */
+        fun patternMatcher(patterns: Collection<String>): (String) -> Boolean {
+            val exact = patterns.filterNot { it.endsWith("**") }.toSet()
+            val prefixes = patterns.filter { it.endsWith("**") }
+                .map { it.removeSuffix("**").removeSuffix(".") }
+            return { name -> name in exact || prefixes.any { name == it || name.startsWith("$it.") } }
         }
     }
 }

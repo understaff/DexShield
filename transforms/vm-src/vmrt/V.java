@@ -1,46 +1,155 @@
 package vmrt;
 
 /**
- * Intérprete de la VM de virtualización de DexShield.
+ * Intérprete de la VM de virtualización de DexShield (pila de objetos).
  *
- * Los métodos virtualizados se reemplazan por una llamada a {@link #run}: su
- * lógica ya no existe como bytecode JVM/Dalvik legible, sino como un "programa"
- * (cadena de enteros separados por ';') que este intérprete de pila ejecuta.
+ * El cuerpo del método virtualizado se reemplaza por `V.run(programa, args, disp,
+ * pool)`. Las operaciones EXTERNAS (llamadas, new, campos) NO se resuelven por
+ * reflexión: se delegan en `disp` (una impl generada de {@link Disp}) que ejecuta
+ * bytecode real, por lo que R8 renombra sus destinos de forma consistente y no
+ * hay `Class.forName` por nombre. Funciona en API 26+ (sin const-method-handle).
  *
- * ISA (MVP, enteros):
- *   0 v  PUSH v      empuja la constante v
- *   1 i  LOAD i      empuja el argumento args[i]
- *   2    ADD         b=pop, a=pop, push a+b
- *   3    SUB         b=pop, a=pop, push a-b
- *   4    MUL         b=pop, a=pop, push a*b
- *   5    NEG         push -pop
- *   6    RET         return pop
+ * ISA (pila Object; int/long autoboxed):
+ *   0 v PUSH · 1 i LOAD · 2 ADD 3 SUB 4 MUL 5 NEG 6 RET 7 DIV 8 REM 9 AND 10 OR
+ *   11 XOR 12 SHL 13 SHR 14 USHR · 15 i STORE · 16 t GOTO · 17..22 IF<cmp>0 ·
+ *   23..28 IF_ICMP<cmp> · 29 idx n CALL (empuja retorno) · 30 ACONST_NULL ·
+ *   31 k LDC_REF (pool[k]) · 32 IFNULL 33 IFNONNULL 34 IF_ACMPEQ 35 IF_ACMPNE ·
+ *   36 POP 37 DUP 38 CHECKCAST(no-op) 39 NEW(marcador) · 40 idx n CALLV (void) ·
+ *   44 idx n INIT (new+<init> vía disp, sustituye marcador) · 45..57 long ·
+ *   58..62 conv (I2L L2I I2B I2C I2S) · 63 NEWARRAY 64 ARRAYLENGTH 65 AGET 66 APUT
  *
- * Recompilar tras editar:
- *   javac -source 8 -target 8 -d out vmrt/V.java
- *   cp out/vmrt/V.class ../src/main/resources/vmrt/V.class
+ * CALL/CALLV/INIT: n = nº de args a sacar de la pila (incluye receptor en a[0]
+ * para instancia). disp.d(idx,args) devuelve el resultado boxeado (null si void).
  */
 public final class V {
     private V() {}
 
-    public static int run(String program, int[] args) {
+    private static int iv(Object o) { return ((Integer) o).intValue(); }
+    private static long lv(Object o) { return ((Long) o).longValue(); }
+
+    public static Object run(String program, Object[] args, Disp disp, Object[] pool) {
         String[] t = program.split(";");
-        int[] st = new int[64];
+        Object[] st = new Object[128];
+        Object[] vars = new Object[128];
+        System.arraycopy(args, 0, vars, 0, args.length);
         int sp = 0;
         int i = 0;
         while (i < t.length) {
             int op = Integer.parseInt(t[i++]);
             switch (op) {
-                case 0: st[sp++] = Integer.parseInt(t[i++]); break;      // PUSH
-                case 1: st[sp++] = args[Integer.parseInt(t[i++])]; break; // LOAD
-                case 2: { int b = st[--sp], a = st[--sp]; st[sp++] = a + b; } break; // ADD
-                case 3: { int b = st[--sp], a = st[--sp]; st[sp++] = a - b; } break; // SUB
-                case 4: { int b = st[--sp], a = st[--sp]; st[sp++] = a * b; } break; // MUL
-                case 5: st[sp - 1] = -st[sp - 1]; break;                 // NEG
-                case 6: return st[--sp];                                 // RET
+                case 0:  st[sp++] = Integer.valueOf(Integer.parseInt(t[i++])); break;   // PUSH
+                case 1:  st[sp++] = vars[Integer.parseInt(t[i++])]; break;              // LOAD
+                case 2:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a + b; } break;
+                case 3:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a - b; } break;
+                case 4:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a * b; } break;
+                case 5:  st[sp - 1] = -iv(st[sp - 1]); break;
+                case 6:  return st[--sp];                                               // RET
+                case 7:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a / b; } break;
+                case 8:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a % b; } break;
+                case 9:  { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a & b; } break;
+                case 10: { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a | b; } break;
+                case 11: { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a ^ b; } break;
+                case 12: { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a << b; } break;
+                case 13: { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a >> b; } break;
+                case 14: { int b = iv(st[--sp]), a = iv(st[--sp]); st[sp++] = a >>> b; } break;
+                case 15: vars[Integer.parseInt(t[i++])] = st[--sp]; break;              // STORE
+                case 16: i = Integer.parseInt(t[i]); break;                            // GOTO
+                case 17: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) == 0) i = g; } break;
+                case 18: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) != 0) i = g; } break;
+                case 19: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) <  0) i = g; } break;
+                case 20: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) >= 0) i = g; } break;
+                case 21: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) >  0) i = g; } break;
+                case 22: { int g = Integer.parseInt(t[i++]); if (iv(st[--sp]) <= 0) i = g; } break;
+                case 23: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a == b) i = g; } break;
+                case 24: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a != b) i = g; } break;
+                case 25: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a <  b) i = g; } break;
+                case 26: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a >= b) i = g; } break;
+                case 27: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a >  b) i = g; } break;
+                case 28: { int g = Integer.parseInt(t[i++]); int b = iv(st[--sp]), a = iv(st[--sp]); if (a <= b) i = g; } break;
+                case 29: {                                                             // CALL (empuja retorno)
+                    int idx = Integer.parseInt(t[i++]); int n = Integer.parseInt(t[i++]);
+                    Object[] a = new Object[n];
+                    for (int k = n - 1; k >= 0; k--) a[k] = st[--sp];
+                    st[sp++] = disp.d(idx, a);
+                } break;
+                case 30: st[sp++] = null; break;                                       // ACONST_NULL
+                case 31: st[sp++] = pool[Integer.parseInt(t[i++])]; break;             // LDC_REF
+                case 32: { int g = Integer.parseInt(t[i++]); if (st[--sp] == null) i = g; } break; // IFNULL
+                case 33: { int g = Integer.parseInt(t[i++]); if (st[--sp] != null) i = g; } break; // IFNONNULL
+                case 34: { int g = Integer.parseInt(t[i++]); Object b = st[--sp], a = st[--sp]; if (a == b) i = g; } break; // IF_ACMPEQ
+                case 35: { int g = Integer.parseInt(t[i++]); Object b = st[--sp], a = st[--sp]; if (a != b) i = g; } break; // IF_ACMPNE
+                case 36: --sp; break;                                                  // POP
+                case 37: { Object v = st[sp - 1]; st[sp++] = v; } break;               // DUP
+                case 38: break;                                                        // CHECKCAST (no-op)
+                case 39: st[sp++] = new int[]{0}; break;                               // NEW (marcador)
+                case 40: {                                                             // CALLV (void)
+                    int idx = Integer.parseInt(t[i++]); int n = Integer.parseInt(t[i++]);
+                    Object[] a = new Object[n];
+                    for (int k = n - 1; k >= 0; k--) a[k] = st[--sp];
+                    disp.d(idx, a);
+                } break;
+                case 44: {                                                             // INIT (new+<init>)
+                    int idx = Integer.parseInt(t[i++]); int n = Integer.parseInt(t[i++]);
+                    Object[] a = new Object[n];
+                    for (int k = n - 1; k >= 0; k--) a[k] = st[--sp];
+                    Object marker = st[--sp];
+                    Object obj = disp.d(idx, a);
+                    for (int k = 0; k < sp; k++) if (st[k] == marker) st[k] = obj;
+                    for (int k = 0; k < vars.length; k++) if (vars[k] == marker) vars[k] = obj;
+                } break;
+                // --- long ---
+                case 45: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a + b; } break;
+                case 46: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a - b; } break;
+                case 47: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a * b; } break;
+                case 48: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a / b; } break;
+                case 49: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a % b; } break;
+                case 50: st[sp - 1] = -lv(st[sp - 1]); break;
+                case 51: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a & b; } break;
+                case 52: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a | b; } break;
+                case 53: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = a ^ b; } break;
+                case 54: { int b = iv(st[--sp]); long a = lv(st[--sp]); st[sp++] = a << b; } break;
+                case 55: { int b = iv(st[--sp]); long a = lv(st[--sp]); st[sp++] = a >> b; } break;
+                case 56: { int b = iv(st[--sp]); long a = lv(st[--sp]); st[sp++] = a >>> b; } break;
+                case 57: { long b = lv(st[--sp]), a = lv(st[--sp]); st[sp++] = Integer.valueOf(Long.compare(a, b)); } break;
+                // --- conversiones ---
+                case 58: st[sp - 1] = (long) iv(st[sp - 1]); break;                    // I2L
+                case 59: st[sp - 1] = (int) lv(st[sp - 1]); break;                     // L2I
+                case 60: st[sp - 1] = (int) (byte) iv(st[sp - 1]); break;              // I2B
+                case 61: st[sp - 1] = (int) (char) iv(st[sp - 1]); break;              // I2C
+                case 62: st[sp - 1] = (int) (short) iv(st[sp - 1]); break;             // I2S
+                // --- arrays ---
+                case 63: {                                                             // NEWARRAY atype
+                    int atype = Integer.parseInt(t[i++]);
+                    int n = iv(st[--sp]);
+                    Class<?> ct = atype == 4 ? boolean.class : atype == 5 ? char.class
+                        : atype == 8 ? byte.class : atype == 9 ? short.class
+                        : atype == 10 ? int.class : long.class;
+                    st[sp++] = java.lang.reflect.Array.newInstance(ct, n);
+                } break;
+                case 64: st[sp - 1] = java.lang.reflect.Array.getLength(st[sp - 1]); break;
+                case 65: {                                                             // AGET
+                    int idx = iv(st[--sp]); Object arr = st[--sp];
+                    Class<?> ct = arr.getClass().getComponentType();
+                    if (ct == byte.class) st[sp++] = (int) java.lang.reflect.Array.getByte(arr, idx);
+                    else if (ct == boolean.class) st[sp++] = java.lang.reflect.Array.getBoolean(arr, idx) ? 1 : 0;
+                    else if (ct == char.class) st[sp++] = (int) java.lang.reflect.Array.getChar(arr, idx);
+                    else if (ct == short.class) st[sp++] = (int) java.lang.reflect.Array.getShort(arr, idx);
+                    else st[sp++] = java.lang.reflect.Array.get(arr, idx);
+                } break;
+                case 66: {                                                             // APUT
+                    Object val = st[--sp]; int idx = iv(st[--sp]); Object arr = st[--sp];
+                    Class<?> ct = arr.getClass().getComponentType();
+                    if (ct == int.class) java.lang.reflect.Array.setInt(arr, idx, iv(val));
+                    else if (ct == long.class) java.lang.reflect.Array.setLong(arr, idx, lv(val));
+                    else if (ct == byte.class) java.lang.reflect.Array.setByte(arr, idx, (byte) iv(val));
+                    else if (ct == boolean.class) java.lang.reflect.Array.setBoolean(arr, idx, iv(val) != 0);
+                    else if (ct == char.class) java.lang.reflect.Array.setChar(arr, idx, (char) iv(val));
+                    else if (ct == short.class) java.lang.reflect.Array.setShort(arr, idx, (short) iv(val));
+                    else java.lang.reflect.Array.set(arr, idx, val);
+                } break;
                 default: throw new IllegalStateException("bad op " + op);
             }
         }
-        return 0;
+        return null;
     }
 }

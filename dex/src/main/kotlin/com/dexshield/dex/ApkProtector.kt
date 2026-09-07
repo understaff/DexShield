@@ -33,6 +33,12 @@ object ApkProtector {
          */
         val renameComponents: Boolean = false,
         /**
+         * Además de renombrar los componentes, los MUEVE al paquete ofuscado (p.
+         * ej. `com.foo.MainActivity` -> `o.c`) en vez de conservar el paquete.
+         * Requiere [renameComponents]. Aplanado real del árbol de paquetes propio.
+         */
+        val flattenComponents: Boolean = false,
+        /**
          * Inyecta el RASP nativo: la llamada `RaspBoot.check()` al inicio de
          * [raspInjectClass].onCreate + el `.so` en `lib/`. Requiere [raspInjectClass].
          */
@@ -103,12 +109,19 @@ object ApkProtector {
         // keep base + (auto reflection/JNI, calculado por-dex más abajo).
         var autoKeep = emptySet<String>()
         var autoKeepMembers = emptySet<String>()
-        val keepSet = options.keep.toSet()
-        val memberKeep: (String) -> Boolean = { it in keepSet || it in autoKeep }
+        // keep de miembros: propaga los patrones de clase (`com.verifone.**`) a TODOS
+        // los miembros de esas clases —como `-keep class ... { *; }`— para no renombrar
+        // métodos/campos que el .so llama por JNI o que se resuelven por reflexión.
+        val keepClassMatch = DexRenamer.patternMatcher(options.keep)
+        val memberKeep: (String) -> Boolean = { keepClassMatch(it) || it in autoKeep }
 
         var raspInjected = 0
         // Post-pasadas (manifest, arsc, libs) necesitan un temporal intermedio.
-        val needsPostPass = options.renameComponents || options.obfuscateResources ||
+        // renameClasses también exige post-pass: hay que reescribir los nombres de
+        // clase embebidos en los XML compilados de res/ (Views/Fragments/Behaviors
+        // citados por nombre en los layouts), o el inflater lanza ClassNotFoundException.
+        val needsPostPass = options.renameClasses || options.renameComponents ||
+            options.obfuscateResources ||
             (options.raspNative && options.raspInjectClass != null)
         val dexOutput = if (needsPostPass) {
             File.createTempFile("dexshield-", ".apk").also { it.deleteOnExit() }
@@ -133,7 +146,8 @@ object ApkProtector {
             if (options.renameClasses) {
                 val r = DexRenamer.withKeepPatterns(
                     options.keep + autoKeep, obfuscatedPackage = pkg,
-                    keepComponents = !options.renameComponents, seed = dexSeed
+                    keepComponents = !options.renameComponents, seed = dexSeed,
+                    flattenComponents = options.flattenComponents
                 ).rename(bytes)
                 bytes = r.dexBytes
                 mapping.putAll(r.mapping)
@@ -183,6 +197,16 @@ object ApkProtector {
                 ApkRewriter.rewriteNamedEntry(i, o, "AndroidManifest.xml") { axml ->
                     ManifestRewriter.updateComponentNames(axml, classMapping)
                 }
+            }
+        }
+        // Reescribe nombres de clase en TODOS los XML compilados de res/ (layouts,
+        // menu, xml, drawable…). Necesario siempre que se renombren clases, para no
+        // romper la inflación de Views/Fragments/Behaviors citados por nombre.
+        if (classMapping.isNotEmpty()) {
+            passes.add { i, o ->
+                ApkRewriter.rewriteEntries(i, o,
+                    match = { it.startsWith("res/") && it.endsWith(".xml") },
+                    transform = { _, b -> ResourceXmlRewriter.updateClassNames(b, classMapping) })
             }
         }
         if (options.obfuscateResources) {

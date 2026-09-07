@@ -5,31 +5,43 @@ import com.dexshield.core.config.DexShieldConfig
 import com.dexshield.core.config.KeepRules
 import com.dexshield.core.pipeline.Transform
 import org.apache.logging.log4j.LogManager
+import org.objectweb.asm.ClassWriter
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
 import org.objectweb.asm.tree.AbstractInsnNode
 import org.objectweb.asm.tree.ClassNode
+import org.objectweb.asm.tree.FieldInsnNode
+import org.objectweb.asm.tree.IincInsnNode
 import org.objectweb.asm.tree.InsnList
 import org.objectweb.asm.tree.InsnNode
 import org.objectweb.asm.tree.IntInsnNode
+import org.objectweb.asm.tree.JumpInsnNode
+import org.objectweb.asm.tree.LabelNode
 import org.objectweb.asm.tree.LdcInsnNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
+import org.objectweb.asm.tree.TableSwitchInsnNode
+import org.objectweb.asm.tree.TypeInsnNode
 import org.objectweb.asm.tree.VarInsnNode
 
 /**
- * Virtualización de métodos (MVP).
+ * Virtualización de métodos.
  *
- * Traduce métodos elegibles a un "programa" para una VM de pila propia
- * ([vmrt.V]) y reemplaza su cuerpo por una llamada al intérprete. La lógica del
- * método deja de existir como bytecode JVM/Dalvik legible: un decompilador solo
- * ve `return V.run("<datos>", {args})`, y los datos son un ISA propio (que
- * además el cifrado de strings puede ofuscar después).
+ * Traduce métodos elegibles a un "programa" para una VM de pila propia ([vmrt.V])
+ * y reemplaza su cuerpo por una llamada al intérprete: la lógica deja de existir
+ * como bytecode legible (un decompilador solo ve `V.run("<datos>", …)`).
  *
- * MVP acotado y correcto: solo métodos `static` con firma `(I…)I` cuyo cuerpo
- * use exclusivamente aritmética entera lineal (constantes, cargas de argumento,
- * `+ - * ` y negación). Cualquier otra cosa (saltos, llamadas, otros tipos) hace
- * que el método se deje intacto. Ampliable con más opcodes/tipos y saltos.
+ * Las operaciones EXTERNAS (llamadas, new, campos) NO se resuelven por reflexión.
+ * Por cada clase virtualizada se genera un método despachador `$vmd(int,Object[])`
+ * con un `switch` de **bytecode real** (invoke/new/get/put) y una clase sintética
+ * `<Clase>$Vm` que implementa [vmrt.Disp] y delega en él. Así R8 renombra los
+ * destinos de forma consistente (sin `Class.forName` por nombre) y funciona en
+ * API 26+ (sin const-method-handle). El intérprete llama `disp.d(idx, args)`.
+ *
+ * Cobertura: int/long, arrays primitivos, control de flujo, llamadas static/
+ * virtual/interface/special + constructores, campos instancia/estáticos, refs.
+ * Tipos de pila/firma: int, long, objeto o array. Cualquier opcode/tipo fuera del
+ * ISA deja el método intacto.
  */
 class MethodVirtualizer : Transform {
 
@@ -41,108 +53,463 @@ class MethodVirtualizer : Transform {
     private companion object {
         const val PUSH = 0; const val LOAD = 1; const val ADD = 2
         const val SUB = 3; const val MUL = 4; const val NEG = 5; const val RET = 6
+        const val DIV = 7; const val REM = 8; const val AND = 9; const val OR = 10
+        const val XOR = 11; const val SHL = 12; const val SHR = 13; const val USHR = 14
+        const val STORE = 15; const val GOTO = 16
+        const val IFEQ = 17; const val IFNE = 18; const val IFLT = 19
+        const val IFGE = 20; const val IFGT = 21; const val IFLE = 22
+        const val ICMPEQ = 23; const val ICMPNE = 24; const val ICMPLT = 25
+        const val ICMPGE = 26; const val ICMPGT = 27; const val ICMPLE = 28
+        const val CALL = 29; const val ACONST_NULL = 30; const val LDC_REF = 31
+        const val IFNULL = 32; const val IFNONNULL = 33; const val ACMPEQ = 34; const val ACMPNE = 35
+        const val POP = 36; const val DUP = 37; const val CHECKCAST = 38
+        const val NEW = 39; const val CALLV = 40; const val INIT = 44
+        const val LADD = 45; const val LSUB = 46; const val LMUL = 47; const val LDIV = 48
+        const val LREM = 49; const val LNEG = 50; const val LAND = 51; const val LOR = 52
+        const val LXOR = 53; const val LSHL = 54; const val LSHR = 55; const val LUSHR = 56; const val LCMP = 57
+        const val I2L = 58; const val L2I = 59; const val I2B = 60; const val I2C = 61; const val I2S = 62
+        const val NEWARRAY = 63; const val ARRAYLENGTH = 64; const val AGET = 65; const val APUT = 66
+
         const val VM_OWNER = "vmrt/V"
+        const val DISP_IFACE = "vmrt/Disp"
         const val VM_NAME = "run"
-        const val VM_DESC = "(Ljava/lang/String;[I)I"
+        // run(String program, Object[] args, vmrt/Disp disp, Object[] pool) : Object
+        const val VM_DESC = "(Ljava/lang/String;[Ljava/lang/Object;Lvmrt/Disp;[Ljava/lang/Object;)Ljava/lang/Object;"
+        const val DISP_METHOD = "\$vmd"
+        const val DISP_MDESC = "(I[Ljava/lang/Object;)Ljava/lang/Object;"
+        const val SYNTH_SUFFIX = "\$Vm"
+        const val INTEGER = "java/lang/Integer"
+        const val LONG = "java/lang/Long"
     }
 
     override fun isEnabled(config: DexShieldConfig): Boolean =
         config.obfuscation.enabled && config.obfuscation.virtualization.enabled
 
+    /** Operación externa (destino de CALL/CALLV/INIT). Para métodos, [desc] es el
+     *  descriptor de método; para campos, el descriptor del tipo de campo. */
+    private data class ExternOp(val kind: Char, val owner: String, val name: String, val desc: String)
+
     override fun apply(pool: ClassPool, config: DexShieldConfig): ClassPool {
         virtualizedCount = 0
         val excludes = KeepRules(config.obfuscation.virtualization.excludes)
+        val synthClasses = ArrayList<ByteArray>()
 
         for (programClass in pool.getAllClasses()) {
             val node = programClass.node
-            if (node.name == VM_OWNER) continue
+            if (node.name == VM_OWNER || node.name == DISP_IFACE || node.name.endsWith(SYNTH_SUFFIX)) continue
             if (excludes.matchesInternal(node.name)) continue
             val forbidden = Opcodes.ACC_INTERFACE or Opcodes.ACC_ANNOTATION or Opcodes.ACC_MODULE
             if (node.access and forbidden != 0) continue
 
-            for (method in node.methods) {
-                val program = tryTranslate(method) ?: continue
-                replaceBody(method, program)
-                virtualizedCount++
+            // Tabla de operaciones externas COMPARTIDA por toda la clase (un solo
+            // despachador). Los índices de CALL de todos sus métodos apuntan aquí.
+            val externTable = LinkedHashMap<ExternOp, Int>()
+            var anyInClass = false
+            for (method in node.methods.toList()) {
+                if (method.name == DISP_METHOD) continue
+                val t = tryTranslate(method, externTable) ?: continue
+                replaceBody(method, t.program, t.pool, node.name)
+                virtualizedCount++; anyInClass = true
+            }
+            if (anyInClass) {
+                node.methods.add(buildDispatch(externTable.keys.toList()))
+                synthClasses.add(buildSynthDisp(node.name))
             }
         }
 
-        if (virtualizedCount > 0) injectVm(pool)
+        if (virtualizedCount > 0) {
+            inject(pool, "/vmrt/V.class", VM_OWNER)
+            inject(pool, "/vmrt/Disp.class", DISP_IFACE)
+            for (b in synthClasses) pool.addClass(b)
+        }
         log.info("Virtualization: {} metodos virtualizados", virtualizedCount)
         return pool
     }
 
-    /**
-     * Traduce el cuerpo de [method] a un programa VM, o `null` si el método no
-     * es virtualizable con el ISA actual.
-     */
-    private fun tryTranslate(method: MethodNode): List<Int>? {
-        if (method.access and Opcodes.ACC_STATIC == 0) return null
+    /** Instrucción VM ya clasificada: longitud en tokens + generador (los saltos
+     *  resuelven su destino en la 2ª pasada, con el mapa de offsets de label). */
+    private class Emit(val len: Int, val gen: (Map<LabelNode, Int>) -> List<Int>)
+
+    /** Programa VM + `pool` de constantes de referencia (String/Long) del método. */
+    private class Translated(val program: List<Int>, val pool: List<Any>)
+
+    /** Tipo soportado en pila/firmas: int, long, objeto o array. */
+    private fun typeOk(t: Type) =
+        t.sort == Type.INT || t.sort == Type.LONG || t.sort == Type.OBJECT || t.sort == Type.ARRAY
+
+    private fun tryTranslate(method: MethodNode, externTable: LinkedHashMap<ExternOp, Int>): Translated? {
         if (method.access and (Opcodes.ACC_ABSTRACT or Opcodes.ACC_NATIVE) != 0) return null
         if (method.name == "<init>" || method.name == "<clinit>") return null
-        // Firma (I…)I
-        if (method.desc.substringAfterLast(')') != "I") return null
+        val ret = Type.getReturnType(method.desc)
+        if (!typeOk(ret)) return null
         val args = Type.getArgumentTypes(method.desc)
-        if (args.isEmpty() || args.any { it != Type.INT_TYPE }) return null
-        val nParams = args.size
+        if (args.isEmpty() || args.any { !typeOk(it) }) return null
 
-        val prog = ArrayList<Int>()
-        var insn: AbstractInsnNode? = method.instructions.first
+        val poolTable = LinkedHashMap<Any, Int>()
+
+        // 1ª pasada: clasifica, acumula offsets de token, registra labels.
+        val labelOffset = HashMap<LabelNode, Int>()
+        val emit = ArrayList<Emit>()
+        var off = 0
         var real = 0
+        var insn: AbstractInsnNode? = method.instructions.first
         while (insn != null) {
-            when (insn.opcode) {
-                -1 -> {} // LabelNode / LineNumberNode / FrameNode: se ignoran
-                in Opcodes.ICONST_M1..Opcodes.ICONST_5 -> {
-                    prog.add(PUSH); prog.add(insn.opcode - Opcodes.ICONST_0); real++
+            when {
+                insn is LabelNode -> labelOffset[insn] = off
+                insn.opcode == -1 -> {}
+                else -> {
+                    val e = classify(insn, externTable, poolTable) ?: return null
+                    emit.add(e); off += e.len; real++
                 }
-                Opcodes.BIPUSH, Opcodes.SIPUSH -> {
-                    prog.add(PUSH); prog.add((insn as IntInsnNode).operand); real++
-                }
-                Opcodes.LDC -> {
-                    val c = (insn as LdcInsnNode).cst as? Int ?: return null
-                    prog.add(PUSH); prog.add(c); real++
-                }
-                Opcodes.ILOAD -> {
-                    val idx = (insn as VarInsnNode).`var`
-                    if (idx >= nParams) return null // usa un local no-argumento (ISTORE): no soportado
-                    prog.add(LOAD); prog.add(idx); real++
-                }
-                Opcodes.IADD -> { prog.add(ADD); real++ }
-                Opcodes.ISUB -> { prog.add(SUB); real++ }
-                Opcodes.IMUL -> { prog.add(MUL); real++ }
-                Opcodes.INEG -> { prog.add(NEG); real++ }
-                Opcodes.IRETURN -> { prog.add(RET); real++ }
-                else -> return null // cualquier otro opcode: no virtualizamos
             }
             insn = insn.next
         }
-        // Necesita al menos algo de sustancia (evita métodos triviales `return arg`).
-        return if (real >= 3 && prog.isNotEmpty()) prog else null
+        if (real < 3 || emit.isEmpty()) return null
+
+        val prog = ArrayList<Int>()
+        for (e in emit) prog.addAll(e.gen(labelOffset))
+        return Translated(prog, poolTable.keys.toList())
     }
 
-    /** Reemplaza el cuerpo de [method] por `return V.run("<prog>", {args})`. */
-    private fun replaceBody(method: MethodNode, program: List<Int>) {
-        val nParams = Type.getArgumentTypes(method.desc).size
+    /** Registra un ExternOp y devuelve su índice en la tabla de la clase. */
+    private fun ext(externTable: LinkedHashMap<ExternOp, Int>, op: ExternOp) =
+        externTable.getOrPut(op) { externTable.size }
+
+    /** INVOKE static/virtual/interface/special -> CALL/CALLV (o INIT para <init>).
+     *  nargs incluye el receptor para instancia. */
+    private fun classifyInvoke(insn: MethodInsnNode, externTable: LinkedHashMap<ExternOp, Int>): Emit? {
+        val ret = Type.getReturnType(insn.desc)
+        if (ret.sort != Type.VOID && !typeOk(ret)) return null
+        val params = Type.getArgumentTypes(insn.desc)
+        if (params.any { !typeOk(it) }) return null
+        val n = params.size
+        return when (insn.opcode) {
+            Opcodes.INVOKESTATIC -> {
+                val idx = ext(externTable, ExternOp('S', insn.owner, insn.name, insn.desc))
+                val tok = if (ret.sort == Type.VOID) CALLV else CALL
+                Emit(3) { listOf(tok, idx, n) }
+            }
+            Opcodes.INVOKEVIRTUAL, Opcodes.INVOKEINTERFACE -> {
+                val kind = if (insn.opcode == Opcodes.INVOKEVIRTUAL) 'V' else 'I'
+                val idx = ext(externTable, ExternOp(kind, insn.owner, insn.name, insn.desc))
+                val tok = if (ret.sort == Type.VOID) CALLV else CALL
+                Emit(3) { listOf(tok, idx, n + 1) } // +1 receptor
+            }
+            Opcodes.INVOKESPECIAL -> {
+                if (insn.name == "<init>") {
+                    val idx = ext(externTable, ExternOp('N', insn.owner, insn.name, insn.desc))
+                    Emit(3) { listOf(INIT, idx, n) }
+                } else {
+                    val idx = ext(externTable, ExternOp('P', insn.owner, insn.name, insn.desc))
+                    val tok = if (ret.sort == Type.VOID) CALLV else CALL
+                    Emit(3) { listOf(tok, idx, n + 1) }
+                }
+            }
+            else -> null
+        }
+    }
+
+    /** GET/PUT field/static -> CALL/CALLV con la operación de campo. */
+    private fun classifyField(insn: FieldInsnNode, externTable: LinkedHashMap<ExternOp, Int>): Emit? {
+        if (!typeOk(Type.getType(insn.desc))) return null
+        val (kind, tok, n) = when (insn.opcode) {
+            Opcodes.GETSTATIC -> Triple('a', CALL, 0)
+            Opcodes.GETFIELD -> Triple('b', CALL, 1)
+            Opcodes.PUTSTATIC -> Triple('c', CALLV, 1)
+            Opcodes.PUTFIELD -> Triple('d', CALLV, 2)
+            else -> return null
+        }
+        val idx = ext(externTable, ExternOp(kind, insn.owner, insn.name, insn.desc))
+        return Emit(3) { listOf(tok, idx, n) }
+    }
+
+    private fun classify(
+        insn: AbstractInsnNode,
+        externTable: LinkedHashMap<ExternOp, Int>,
+        poolTable: LinkedHashMap<Any, Int>
+    ): Emit? {
+        fun k(vararg v: Int) = Emit(v.size) { v.toList() }
+        fun ref(c: Any) = Emit(2) { listOf(LDC_REF, poolTable.getOrPut(c) { poolTable.size }) }
+        return when (val op = insn.opcode) {
+            in Opcodes.ICONST_M1..Opcodes.ICONST_5 -> k(PUSH, op - Opcodes.ICONST_0)
+            Opcodes.BIPUSH, Opcodes.SIPUSH -> k(PUSH, (insn as IntInsnNode).operand)
+            Opcodes.LDC -> when (val c = (insn as LdcInsnNode).cst) {
+                is Int -> k(PUSH, c)
+                is String -> ref(c)
+                is Long -> ref(c)
+                else -> null
+            }
+            Opcodes.LCONST_0 -> ref(0L)
+            Opcodes.LCONST_1 -> ref(1L)
+            Opcodes.ILOAD, Opcodes.ALOAD, Opcodes.LLOAD -> k(LOAD, (insn as VarInsnNode).`var`)
+            Opcodes.ISTORE, Opcodes.ASTORE, Opcodes.LSTORE -> k(STORE, (insn as VarInsnNode).`var`)
+            Opcodes.IINC -> (insn as IincInsnNode).let { k(LOAD, it.`var`, PUSH, it.incr, ADD, STORE, it.`var`) }
+            Opcodes.ACONST_NULL -> k(ACONST_NULL)
+            Opcodes.IADD -> k(ADD)
+            Opcodes.ISUB -> k(SUB)
+            Opcodes.IMUL -> k(MUL)
+            Opcodes.IDIV -> k(DIV)
+            Opcodes.IREM -> k(REM)
+            Opcodes.INEG -> k(NEG)
+            Opcodes.IAND -> k(AND)
+            Opcodes.IOR -> k(OR)
+            Opcodes.IXOR -> k(XOR)
+            Opcodes.ISHL -> k(SHL)
+            Opcodes.ISHR -> k(SHR)
+            Opcodes.IUSHR -> k(USHR)
+            Opcodes.LADD -> k(LADD)
+            Opcodes.LSUB -> k(LSUB)
+            Opcodes.LMUL -> k(LMUL)
+            Opcodes.LDIV -> k(LDIV)
+            Opcodes.LREM -> k(LREM)
+            Opcodes.LNEG -> k(LNEG)
+            Opcodes.LAND -> k(LAND)
+            Opcodes.LOR -> k(LOR)
+            Opcodes.LXOR -> k(LXOR)
+            Opcodes.LSHL -> k(LSHL)
+            Opcodes.LSHR -> k(LSHR)
+            Opcodes.LUSHR -> k(LUSHR)
+            Opcodes.LCMP -> k(LCMP)
+            Opcodes.I2L -> k(I2L)
+            Opcodes.L2I -> k(L2I)
+            Opcodes.I2B -> k(I2B)
+            Opcodes.I2C -> k(I2C)
+            Opcodes.I2S -> k(I2S)
+            Opcodes.ARRAYLENGTH -> k(ARRAYLENGTH)
+            Opcodes.IALOAD, Opcodes.LALOAD, Opcodes.AALOAD,
+            Opcodes.BALOAD, Opcodes.CALOAD, Opcodes.SALOAD -> k(AGET)
+            Opcodes.IASTORE, Opcodes.LASTORE, Opcodes.AASTORE,
+            Opcodes.BASTORE, Opcodes.CASTORE, Opcodes.SASTORE -> k(APUT)
+            Opcodes.NEWARRAY -> (insn as IntInsnNode).operand.let { at ->
+                if (at == 6 || at == 7) null else k(NEWARRAY, at)
+            }
+            Opcodes.IRETURN, Opcodes.ARETURN, Opcodes.LRETURN -> k(RET)
+            Opcodes.POP -> k(POP)
+            Opcodes.DUP -> k(DUP)
+            Opcodes.CHECKCAST -> k(CHECKCAST)
+            Opcodes.NEW -> k(NEW)
+            Opcodes.GOTO -> jump(GOTO, insn)
+            Opcodes.IFEQ -> jump(IFEQ, insn)
+            Opcodes.IFNE -> jump(IFNE, insn)
+            Opcodes.IFLT -> jump(IFLT, insn)
+            Opcodes.IFGE -> jump(IFGE, insn)
+            Opcodes.IFGT -> jump(IFGT, insn)
+            Opcodes.IFLE -> jump(IFLE, insn)
+            Opcodes.IFNULL -> jump(IFNULL, insn)
+            Opcodes.IFNONNULL -> jump(IFNONNULL, insn)
+            Opcodes.IF_ICMPEQ -> jump(ICMPEQ, insn)
+            Opcodes.IF_ICMPNE -> jump(ICMPNE, insn)
+            Opcodes.IF_ICMPLT -> jump(ICMPLT, insn)
+            Opcodes.IF_ICMPGE -> jump(ICMPGE, insn)
+            Opcodes.IF_ICMPGT -> jump(ICMPGT, insn)
+            Opcodes.IF_ICMPLE -> jump(ICMPLE, insn)
+            Opcodes.IF_ACMPEQ -> jump(ACMPEQ, insn)
+            Opcodes.IF_ACMPNE -> jump(ACMPNE, insn)
+            Opcodes.INVOKESTATIC, Opcodes.INVOKEVIRTUAL, Opcodes.INVOKEINTERFACE, Opcodes.INVOKESPECIAL ->
+                classifyInvoke(insn as MethodInsnNode, externTable)
+            Opcodes.GETSTATIC, Opcodes.GETFIELD, Opcodes.PUTSTATIC, Opcodes.PUTFIELD ->
+                classifyField(insn as FieldInsnNode, externTable)
+            else -> null
+        }
+    }
+
+    private fun jump(vmOp: Int, insn: AbstractInsnNode): Emit {
+        val target = (insn as JumpInsnNode).label
+        return Emit(2) { off -> listOf(vmOp, off[target] ?: error("label sin offset")) }
+    }
+
+    /** Reemplaza el cuerpo por `return (T) V.run(prog, {args}, new <Clase>$Vm(), {pool})`. */
+    private fun replaceBody(method: MethodNode, program: List<Int>, pool: List<Any>, ownerClass: String) {
+        val isStatic = method.access and Opcodes.ACC_STATIC != 0
+        val params = Type.getArgumentTypes(method.desc)
+        val ret = Type.getReturnType(method.desc)
         val encoded = program.joinToString(";")
+        val synth = ownerClass + SYNTH_SUFFIX
+
+        data class Slot(val index: Int, val kind: Int) // kind 0=int 1=long 2=ref
+        val slots = ArrayList<Slot>()
+        var s = 0
+        if (!isStatic) { slots.add(Slot(0, 2)); s = 1 }
+        for (p in params) {
+            val kind = when (p.sort) { Type.INT -> 0; Type.LONG -> 1; else -> 2 }
+            slots.add(Slot(s, kind)); s += if (p.sort == Type.LONG) 2 else 1
+        }
+
         val body = InsnList().apply {
             add(LdcInsnNode(encoded))
-            // int[] args = new int[nParams]
-            add(pushInt(nParams))
-            add(IntInsnNode(Opcodes.NEWARRAY, Opcodes.T_INT))
-            for (k in 0 until nParams) {
-                add(InsnNode(Opcodes.DUP))
-                add(pushInt(k))
-                add(VarInsnNode(Opcodes.ILOAD, k))
-                add(InsnNode(Opcodes.IASTORE))
+            // Object[] args (indexados por slot de local)
+            add(pushInt(s)); add(TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"))
+            for (slot in slots) {
+                add(InsnNode(Opcodes.DUP)); add(pushInt(slot.index))
+                when (slot.kind) {
+                    0 -> { add(VarInsnNode(Opcodes.ILOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false)) }
+                    1 -> { add(VarInsnNode(Opcodes.LLOAD, slot.index)); add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false)) }
+                    else -> add(VarInsnNode(Opcodes.ALOAD, slot.index))
+                }
+                add(InsnNode(Opcodes.AASTORE))
+            }
+            // vmrt/Disp disp = new <Clase>$Vm();
+            add(TypeInsnNode(Opcodes.NEW, synth)); add(InsnNode(Opcodes.DUP))
+            add(MethodInsnNode(Opcodes.INVOKESPECIAL, synth, "<init>", "()V", false))
+            // Object[] pool (constantes de referencia: String o Long)
+            add(pushInt(pool.size)); add(TypeInsnNode(Opcodes.ANEWARRAY, "java/lang/Object"))
+            for ((k, cst) in pool.withIndex()) {
+                add(InsnNode(Opcodes.DUP)); add(pushInt(k)); add(LdcInsnNode(cst))
+                if (cst is Long) add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+                add(InsnNode(Opcodes.AASTORE))
             }
             add(MethodInsnNode(Opcodes.INVOKESTATIC, VM_OWNER, VM_NAME, VM_DESC, false))
-            add(InsnNode(Opcodes.IRETURN))
+            when (ret.sort) {
+                Type.INT -> {
+                    add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER))
+                    add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false))
+                    add(InsnNode(Opcodes.IRETURN))
+                }
+                Type.LONG -> {
+                    add(TypeInsnNode(Opcodes.CHECKCAST, LONG))
+                    add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false))
+                    add(InsnNode(Opcodes.LRETURN))
+                }
+                else -> {
+                    add(TypeInsnNode(Opcodes.CHECKCAST, if (ret.sort == Type.ARRAY) ret.descriptor else ret.internalName))
+                    add(InsnNode(Opcodes.ARETURN))
+                }
+            }
         }
         method.instructions.clear()
         method.tryCatchBlocks?.clear()
         method.localVariables?.clear()
         method.instructions.add(body)
-        // maxStack/maxLocals los recalcula el ClassWriter (COMPUTE_MAXS/FRAMES).
+    }
+
+    // ---- Despachador: switch de bytecode real ----
+
+    /** Método `static Object $vmd(int idx, Object[] a)` con un tableswitch que
+     *  ejecuta cada operación externa con bytecode NATIVO (R8 renombra sus
+     *  destinos). Se añade a la propia clase para poder acceder a sus miembros. */
+    private fun buildDispatch(ops: List<ExternOp>): MethodNode {
+        val mn = MethodNode(Opcodes.ACC_STATIC or Opcodes.ACC_SYNTHETIC, DISP_METHOD, DISP_MDESC, null, null)
+        val il = InsnList()
+        if (ops.isEmpty()) {
+            // Clase virtualizada sin operaciones externas: despachador trivial.
+            il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
+            mn.instructions = il
+            return mn
+        }
+        val dflt = LabelNode()
+        val labels = Array(ops.size) { LabelNode() }
+        il.add(VarInsnNode(Opcodes.ILOAD, 0))
+        il.add(TableSwitchInsnNode(0, ops.size - 1, dflt, *labels))
+        for ((i, op) in ops.withIndex()) {
+            il.add(labels[i])
+            emitOp(il, op)
+        }
+        il.add(dflt); il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
+        mn.instructions = il
+        return mn
+    }
+
+    /** Empuja el arg [k] (Object[] en local 1) coaccionado a [t]. */
+    private fun loadArg(il: InsnList, k: Int, t: Type) {
+        il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(pushInt(k)); il.add(InsnNode(Opcodes.AALOAD))
+        when (t.sort) {
+            Type.INT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false)) }
+            Type.LONG -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, LONG)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false)) }
+            Type.ARRAY -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.descriptor))
+            else -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.internalName))
+        }
+    }
+
+    /** Boxea el valor de tipo [t] recién dejado en la pila (int/long); refs quedan igual. */
+    private fun box(il: InsnList, t: Type) {
+        when (t.sort) {
+            Type.INT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false))
+            Type.LONG -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+            else -> {}
+        }
+    }
+
+    /** Receptor: `a[0]` casteado a [owner]. */
+    private fun loadReceiver(il: InsnList, owner: String) {
+        il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(InsnNode(Opcodes.ICONST_0)); il.add(InsnNode(Opcodes.AALOAD))
+        il.add(TypeInsnNode(Opcodes.CHECKCAST, owner))
+    }
+
+    /** Emite el bytecode real de una operación externa, terminando en areturn. */
+    private fun emitOp(il: InsnList, op: ExternOp) {
+        when (op.kind) {
+            'S' -> {
+                val params = Type.getArgumentTypes(op.desc)
+                for ((k, pt) in params.withIndex()) loadArg(il, k, pt)
+                il.add(MethodInsnNode(Opcodes.INVOKESTATIC, op.owner, op.name, op.desc, false))
+                retMethod(il, Type.getReturnType(op.desc))
+            }
+            'V', 'I', 'P' -> {
+                val params = Type.getArgumentTypes(op.desc)
+                loadReceiver(il, op.owner)
+                for ((k, pt) in params.withIndex()) loadArg(il, k + 1, pt)
+                val opcode = when (op.kind) { 'V' -> Opcodes.INVOKEVIRTUAL; 'I' -> Opcodes.INVOKEINTERFACE; else -> Opcodes.INVOKESPECIAL }
+                il.add(MethodInsnNode(opcode, op.owner, op.name, op.desc, op.kind == 'I'))
+                retMethod(il, Type.getReturnType(op.desc))
+            }
+            'N' -> {
+                val params = Type.getArgumentTypes(op.desc)
+                il.add(TypeInsnNode(Opcodes.NEW, op.owner)); il.add(InsnNode(Opcodes.DUP))
+                for ((k, pt) in params.withIndex()) loadArg(il, k, pt)
+                il.add(MethodInsnNode(Opcodes.INVOKESPECIAL, op.owner, "<init>", op.desc, false))
+                il.add(InsnNode(Opcodes.ARETURN)) // el objeto ya es referencia
+            }
+            'a' -> { // GETSTATIC
+                il.add(FieldInsnNode(Opcodes.GETSTATIC, op.owner, op.name, op.desc))
+                box(il, Type.getType(op.desc)); il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'b' -> { // GETFIELD
+                loadReceiver(il, op.owner)
+                il.add(FieldInsnNode(Opcodes.GETFIELD, op.owner, op.name, op.desc))
+                box(il, Type.getType(op.desc)); il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'c' -> { // PUTSTATIC
+                loadArg(il, 0, Type.getType(op.desc))
+                il.add(FieldInsnNode(Opcodes.PUTSTATIC, op.owner, op.name, op.desc))
+                il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'd' -> { // PUTFIELD
+                loadReceiver(il, op.owner)
+                loadArg(il, 1, Type.getType(op.desc))
+                il.add(FieldInsnNode(Opcodes.PUTFIELD, op.owner, op.name, op.desc))
+                il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
+            }
+        }
+    }
+
+    /** Cierra una llamada: boxea el retorno (o empuja null si void) y areturn. */
+    private fun retMethod(il: InsnList, ret: Type) {
+        if (ret.sort == Type.VOID) il.add(InsnNode(Opcodes.ACONST_NULL)) else box(il, ret)
+        il.add(InsnNode(Opcodes.ARETURN))
+    }
+
+    /** Genera `class <Clase>$Vm implements vmrt/Disp { Object d(int,Object[]){ return <Clase>.$vmd(..); } }`. */
+    private fun buildSynthDisp(ownerClass: String): ByteArray {
+        val synth = ownerClass + SYNTH_SUFFIX
+        val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES or ClassWriter.COMPUTE_MAXS)
+        cw.visit(Opcodes.V1_8, Opcodes.ACC_FINAL or Opcodes.ACC_SYNTHETIC, synth, null, "java/lang/Object", arrayOf(DISP_IFACE))
+        cw.visitMethod(Opcodes.ACC_PUBLIC, "<init>", "()V", null, null).apply {
+            visitCode()
+            visitVarInsn(Opcodes.ALOAD, 0)
+            visitMethodInsn(Opcodes.INVOKESPECIAL, "java/lang/Object", "<init>", "()V", false)
+            visitInsn(Opcodes.RETURN)
+            visitMaxs(0, 0); visitEnd()
+        }
+        cw.visitMethod(Opcodes.ACC_PUBLIC, "d", DISP_MDESC, null, null).apply {
+            visitCode()
+            visitVarInsn(Opcodes.ILOAD, 1)
+            visitVarInsn(Opcodes.ALOAD, 2)
+            visitMethodInsn(Opcodes.INVOKESTATIC, ownerClass, DISP_METHOD, DISP_MDESC, false)
+            visitInsn(Opcodes.ARETURN)
+            visitMaxs(0, 0); visitEnd()
+        }
+        cw.visitEnd()
+        return cw.toByteArray()
     }
 
     private fun pushInt(v: Int): AbstractInsnNode = when {
@@ -152,12 +519,11 @@ class MethodVirtualizer : Transform {
         else -> LdcInsnNode(v)
     }
 
-    /** Inyecta la clase runtime `vmrt.V` en el pool (una vez). */
-    private fun injectVm(pool: ClassPool) {
-        if (pool.getClass(VM_OWNER) != null) return
-        val bytes = javaClass.getResourceAsStream("/vmrt/V.class")
-            ?.use { it.readBytes() }
-            ?: error("No se encontró el runtime VM embebido /vmrt/V.class")
+    /** Inyecta una clase runtime embebida ([resource]) en el pool si no está. */
+    private fun inject(pool: ClassPool, resource: String, internalName: String) {
+        if (pool.getClass(internalName) != null) return
+        val bytes = javaClass.getResourceAsStream(resource)?.use { it.readBytes() }
+            ?: error("No se encontró el runtime embebido $resource")
         pool.addClass(bytes)
     }
 }

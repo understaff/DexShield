@@ -117,6 +117,42 @@ object ApkRewriter {
         }
     }
 
+    /**
+     * Reescribe TODAS las entradas del zip cuyo nombre cumpla [match], aplicando
+     * [transform] (nombre, bytes) -> bytes. El resto se copia intacto. Sirve para
+     * pasadas que tocan muchos recursos a la vez (p. ej. reescribir nombres de
+     * clase en todos los `res/**/*.xml` compilados tras un renombrado).
+     */
+    fun rewriteEntries(
+        input: File,
+        output: File,
+        match: (String) -> Boolean,
+        transform: (String, ByteArray) -> ByteArray
+    ) {
+        ZipFile(input).use { zip ->
+            ZipOutputStream(output.outputStream().buffered()).use { out ->
+                val entries = zip.entries()
+                while (entries.hasMoreElements()) {
+                    val entry = entries.nextElement()
+                    if (entry.isDirectory) continue
+                    val bytes = zip.getInputStream(entry).use { it.readBytes() }
+                    val outBytes = if (match(entry.name)) transform(entry.name, bytes) else bytes
+                    val newEntry = ZipEntry(entry.name).apply {
+                        method = entry.method
+                        if (method == ZipEntry.STORED) {
+                            size = outBytes.size.toLong()
+                            compressedSize = outBytes.size.toLong()
+                            crc = crc32(outBytes)
+                        }
+                    }
+                    out.putNextEntry(newEntry)
+                    out.write(outBytes)
+                    out.closeEntry()
+                }
+            }
+        }
+    }
+
     /** Conveniencia: elimina la información de depuración de todos los DEX del APK. */
     fun stripDebugInfo(input: File, output: File): ApkRewriteResult =
         rewriteDex(input, output) { DexMutator.stripDebugInfo(it) }

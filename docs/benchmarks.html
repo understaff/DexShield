@@ -150,11 +150,11 @@
 
 <section>
   <h2>3. DexShield vs DexGuard</h2>
-  <p>Feature-for-feature, DexShield covers the core of what the commercial reference tool does. It is not a virtualization-grade product, and it is honest about that. Full side-by-side table:</p>
+  <p>Feature-for-feature, DexShield covers the core of what the commercial reference tool does — including <strong>R8-compatible method virtualization</strong> (int/long, arrays, control flow, calls, constructors and fields, verified booting on a real Verifone T650p). DexGuard's virtualization is still more mature and broad. Full side-by-side table:</p>
   <p><a href="https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html">→ DexShield vs DexGuard: the full comparison</a></p>
   <ul>
     <li><span class="yes">✓</span> Name obfuscation, manifest-component renaming, resource obfuscation, AES-256 string encryption, reflection/JNI-aware keep, ReTrace mapping, native anti-Frida/anti-debug + un-hookable signature check — all present.</li>
-    <li><span class="warn">~</span> Control-flow obfuscation present (opaque predicates + junk branches); DexGuard additionally offers method <em>virtualization</em>.</li>
+    <li><span class="yes">✓</span> Control-flow obfuscation (opaque predicates + junk branches) <em>and</em> R8-compatible method virtualization; DexGuard's virtualization is more mature/broad.</li>
     <li><span class="no">–</span> No integrated re-signing (by design — sign with your own <code>apksigner</code>).</li>
   </ul>
 </section>

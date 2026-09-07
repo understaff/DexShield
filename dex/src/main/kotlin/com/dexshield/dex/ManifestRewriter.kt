@@ -22,14 +22,21 @@ object ManifestRewriter {
 
         for ((old, new) in classMapping) {
             poolMap[old] = new // forma absoluta
-            if (pkg != null && old.startsWith("$pkg.") && new.startsWith("$pkg.")) {
+            if (pkg != null && old.startsWith("$pkg.")) {
                 val oldRest = old.substring(pkg.length)   // ".MainActivity" o ".sub.X"
-                val newRest = new.substring(pkg.length)
-                poolMap[oldRest] = newRest                 // forma relativa con punto
-                // forma relativa simple (sin puntos internos)
                 val oldSimple = oldRest.removePrefix(".")
-                val newSimple = newRest.removePrefix(".")
-                if (!oldSimple.contains('.')) poolMap[oldSimple] = newSimple
+                if (new.startsWith("$pkg.")) {
+                    // Mismo paquete: se puede conservar la forma relativa.
+                    val newRest = new.substring(pkg.length)
+                    poolMap[oldRest] = newRest
+                    if (!oldSimple.contains('.')) poolMap[oldSimple] = newRest.removePrefix(".")
+                } else {
+                    // Distinto paquete (aplanado a `o.*`): la forma relativa del
+                    // manifiesto debe pasar al nombre ABSOLUTO nuevo, o Android lo
+                    // resolvería contra el package original (clase inexistente).
+                    poolMap[oldRest] = new
+                    if (!oldSimple.contains('.')) poolMap[oldSimple] = new
+                }
             }
         }
         // Solo sustituye cadenas que realmente existen en el pool.

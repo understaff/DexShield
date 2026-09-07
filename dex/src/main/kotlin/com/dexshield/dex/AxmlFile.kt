@@ -26,6 +26,15 @@ class AxmlFile private constructor(
     private val isUtf8: Boolean,
     /** Cadenas del pool, en orden de índice. */
     val strings: List<String>,
+    /**
+     * Bytes originales EXACTOS de cada entrada del pool (prefijos de longitud +
+     * datos + terminador). Se reusan verbatim para las cadenas que no cambian, de
+     * modo que emojis/caracteres no-ASCII (p. ej. `🔒` en un `android:text`) o
+     * cualquier codificación MUTF-8/CESU-8 particular de aapt se conservan bit a
+     * bit. Solo las cadenas realmente sustituidas (nombres de clase, ASCII) se
+     * re-codifican.
+     */
+    private val rawSegments: List<ByteArray>,
     /** Valor del atributo `package` del elemento `<manifest>` (o null). */
     val packageName: String?
 ) {
@@ -50,14 +59,17 @@ class AxmlFile private constructor(
             val utf8 = flags and FLAG_UTF8 != 0
 
             val strings = ArrayList<String>(stringCount)
+            val rawSegments = ArrayList<ByteArray>(stringCount)
             val offsetsBase = poolStart + 28
             val dataBase = poolStart + stringsStart
             for (i in 0 until stringCount) {
                 val off = b.u32(offsetsBase + i * 4)
-                strings.add(readString(b, dataBase + off, utf8))
+                val (s, consumed) = readStringRaw(b, dataBase + off, utf8)
+                strings.add(s)
+                rawSegments.add(bytes.copyOfRange(dataBase + off, dataBase + off + consumed))
             }
             val pkg = findManifestPackage(b, poolStart + poolSize, strings)
-            return AxmlFile(bytes, poolStart, poolSize, utf8, strings, pkg)
+            return AxmlFile(bytes, poolStart, poolSize, utf8, strings, rawSegments, pkg)
         }
 
         /**
@@ -92,16 +104,19 @@ class AxmlFile private constructor(
             return null
         }
 
-        private fun readString(b: LE, at: Int, utf8: Boolean): String {
+        /** Lee una entrada del pool y devuelve (cadena, nº de bytes consumidos incl. terminador). */
+        private fun readStringRaw(b: LE, at: Int, utf8: Boolean): Pair<String, Int> {
             var p = at
             return if (utf8) {
                 // len UTF-16 (1-2 bytes), len bytes (1-2 bytes), datos, 0x00
                 val (_, p1) = decodeLen8(b, p); p = p1
                 val (byteLen, p2) = decodeLen8(b, p); p = p2
-                String(b.bytes, p, byteLen, Charsets.UTF_8)
+                val s = String(b.bytes, p, byteLen, Charsets.UTF_8)
+                s to (p + byteLen + 1 - at) // +1: terminador 0x00
             } else {
                 val (charLen, p1) = decodeLen16(b, p); p = p1
-                String(b.bytes, p, charLen * 2, Charsets.UTF_16LE)
+                val s = String(b.bytes, p, charLen * 2, Charsets.UTF_16LE)
+                s to (p + charLen * 2 + 2 - at) // +2: terminador 0x0000
             }
         }
 
@@ -134,7 +149,10 @@ class AxmlFile private constructor(
         val offsets = IntArray(newStrings.size)
         for (i in newStrings.indices) {
             offsets[i] = data.size()
-            encodeString(data, newStrings[i], isUtf8)
+            // Sin cambio -> bytes originales verbatim (preserva emoji/no-ASCII y la
+            // codificación exacta de aapt). Con cambio -> re-codifica (ASCII, seguro).
+            if (newStrings[i] == strings[i]) data.write(rawSegments[i])
+            else encodeString(data, newStrings[i], isUtf8)
         }
         var stringData = data.toByteArray()
         // padding a múltiplo de 4 del chunk completo
