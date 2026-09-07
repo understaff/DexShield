@@ -26,6 +26,8 @@ public final class V {
 
     private static int iv(Object o) { return ((Integer) o).intValue(); }
     private static long lv(Object o) { return ((Long) o).longValue(); }
+    private static float fv(Object o) { return ((Float) o).floatValue(); }
+    private static double dv(Object o) { return ((Double) o).doubleValue(); }
 
     public static Object run(String program, Object[] args, Disp disp, Object[] pool) {
         String[] t = program.split(";");
@@ -122,6 +124,7 @@ public final class V {
                     int atype = Integer.parseInt(t[i++]);
                     int n = iv(st[--sp]);
                     Class<?> ct = atype == 4 ? boolean.class : atype == 5 ? char.class
+                        : atype == 6 ? float.class : atype == 7 ? double.class
                         : atype == 8 ? byte.class : atype == 9 ? short.class
                         : atype == 10 ? int.class : long.class;
                     st[sp++] = java.lang.reflect.Array.newInstance(ct, n);
@@ -147,6 +150,36 @@ public final class V {
                     else if (ct == short.class) java.lang.reflect.Array.setShort(arr, idx, (short) iv(val));
                     else java.lang.reflect.Array.set(arr, idx, val);
                 } break;
+                // --- float ---
+                case 67: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = a + b; } break; // FADD
+                case 68: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = a - b; } break; // FSUB
+                case 69: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = a * b; } break; // FMUL
+                case 70: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = a / b; } break; // FDIV
+                case 71: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = a % b; } break; // FREM
+                case 72: st[sp - 1] = -fv(st[sp - 1]); break;                                   // FNEG
+                // --- double ---
+                case 73: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = a + b; } break; // DADD
+                case 74: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = a - b; } break; // DSUB
+                case 75: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = a * b; } break; // DMUL
+                case 76: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = a / b; } break; // DDIV
+                case 77: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = a % b; } break; // DREM
+                case 78: st[sp - 1] = -dv(st[sp - 1]); break;                                    // DNEG
+                // --- comparaciones float/double (NaN: L->-1, G->+1) ---
+                case 79: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = (a > b ? 1 : (a == b ? 0 : (a < b ? -1 : -1))); } break; // FCMPL
+                case 80: { float b = fv(st[--sp]), a = fv(st[--sp]); st[sp++] = (a > b ? 1 : (a == b ? 0 : (a < b ? -1 : 1))); } break;  // FCMPG
+                case 81: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = (a > b ? 1 : (a == b ? 0 : (a < b ? -1 : -1))); } break; // DCMPL
+                case 82: { double b = dv(st[--sp]), a = dv(st[--sp]); st[sp++] = (a > b ? 1 : (a == b ? 0 : (a < b ? -1 : 1))); } break;  // DCMPG
+                // --- conversiones ---
+                case 83: st[sp - 1] = (float) iv(st[sp - 1]); break;   // I2F
+                case 84: st[sp - 1] = (double) iv(st[sp - 1]); break;  // I2D
+                case 85: st[sp - 1] = (float) lv(st[sp - 1]); break;   // L2F
+                case 86: st[sp - 1] = (double) lv(st[sp - 1]); break;  // L2D
+                case 87: st[sp - 1] = (int) fv(st[sp - 1]); break;     // F2I
+                case 88: st[sp - 1] = (long) fv(st[sp - 1]); break;    // F2L
+                case 89: st[sp - 1] = (double) fv(st[sp - 1]); break;  // F2D
+                case 90: st[sp - 1] = (int) dv(st[sp - 1]); break;     // D2I
+                case 91: st[sp - 1] = (long) dv(st[sp - 1]); break;    // D2L
+                case 92: st[sp - 1] = (float) dv(st[sp - 1]); break;   // D2F
                 default: throw new IllegalStateException("bad op " + op);
             }
         }

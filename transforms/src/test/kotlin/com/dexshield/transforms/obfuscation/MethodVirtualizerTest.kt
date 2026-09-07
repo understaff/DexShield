@@ -441,6 +441,52 @@ class MethodVirtualizerTest : StringSpec({
         }
     }
 
+    // Clase con float y double (aritmética, conversiones, constantes).
+    fun floatClass(): ByteArray {
+        val cn = ClassNode()
+        cn.version = Opcodes.V1_8; cn.access = Opcodes.ACC_PUBLIC
+        cn.name = "sample/FD"; cn.superName = "java/lang/Object"
+        fun m(name: String, desc: String, body: InsnList.() -> Unit) {
+            cn.methods.add(MethodNode(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, name, desc, null, null).apply {
+                instructions = InsnList().apply(body)
+            })
+        }
+        // fmix(a,b): a*3.0f - b     (float param, int param, FMUL/I2F/FSUB)
+        m("fmix", "(FI)F") {
+            add(VarInsnNode(Opcodes.FLOAD, 0)); add(LdcInsnNode(3.0f)); add(InsnNode(Opcodes.FMUL))
+            add(VarInsnNode(Opcodes.ILOAD, 1)); add(InsnNode(Opcodes.I2F)); add(InsnNode(Opcodes.FSUB))
+            add(InsnNode(Opcodes.FRETURN))
+        }
+        // dmix(a): a*a + 1.5        (double param, DMUL/DADD/LDC double)
+        m("dmix", "(D)D") {
+            add(VarInsnNode(Opcodes.DLOAD, 0)); add(VarInsnNode(Opcodes.DLOAD, 0)); add(InsnNode(Opcodes.DMUL))
+            add(LdcInsnNode(1.5)); add(InsnNode(Opcodes.DADD))
+            add(InsnNode(Opcodes.DRETURN))
+        }
+        val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES or ClassWriter.COMPUTE_MAXS); cn.accept(cw)
+        return cw.toByteArray()
+    }
+
+    "float y double virtualizados dan el mismo resultado" {
+        val ref = BytesLoader().define("sample.FD", floatClass())
+        val fmixRef = ref.getMethod("fmix", Float::class.java, Int::class.java)
+        val dmixRef = ref.getMethod("dmix", Double::class.java)
+
+        val pool = ClassPool().apply { addClass(floatClass()) }
+        MethodVirtualizer().apply(pool, cfg)
+        (pool.getClass("vmrt/V") != null).shouldBeTrue()
+        val vc = defineAll(pool, "sample.FD")
+        val fmixV = vc.getMethod("fmix", Float::class.java, Int::class.java)
+        val dmixV = vc.getMethod("dmix", Double::class.java)
+
+        for (a in floatArrayOf(-2.5f, 0f, 4.25f)) for (b in intArrayOf(-3, 0, 7)) {
+            (fmixV.invoke(null, a, b) as Float) shouldBe (fmixRef.invoke(null, a, b) as Float)
+        }
+        for (a in doubleArrayOf(-3.0, 0.0, 2.5, 100.1)) {
+            (dmixV.invoke(null, a) as Double) shouldBe (dmixRef.invoke(null, a) as Double)
+        }
+    }
+
     "annotatedOnly: solo virtualiza los métodos @Virtualize" {
         val cn = ClassNode().apply {
             version = Opcodes.V1_8; access = Opcodes.ACC_PUBLIC; name = "sample/Ann"; superName = "java/lang/Object"
