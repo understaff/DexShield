@@ -17,7 +17,15 @@ data class DexShieldConfig(
     val obfuscation: ObfuscationConfig = ObfuscationConfig(),
     val encryption: EncryptionConfig = EncryptionConfig(),
     val rasp: RaspConfig = RaspConfig(),
-    val debug: DebugConfig = DebugConfig()
+    val debug: DebugConfig = DebugConfig(),
+    /**
+     * Plugin SDK: nombres completos de clases `Transform` de terceros a cargar y
+     * ejecutar DESPUÉS de las fases integradas. Cada clase debe implementar
+     * [com.dexshield.core.pipeline.Transform] con constructor sin argumentos.
+     * También se autodescubren vía `ServiceLoader` los `Transform` publicados en
+     * `META-INF/services/com.dexshield.core.pipeline.Transform` del classpath.
+     */
+    val plugins: List<String> = emptyList()
 )
 
 data class ProjectConfig(

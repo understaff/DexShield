@@ -56,6 +56,7 @@ class DexShield(private val config: DexShieldConfig) {
             .register(assetEncryptor)
             .register(raspInjector)
             .register(classEncryptor)
+            .register(*com.dexshield.core.pipeline.TransformLoader.load(config).toTypedArray())
 
         val result = pipeline.execute(pool)
 
@@ -91,6 +92,7 @@ class DexShield(private val config: DexShieldConfig) {
             .register(assetEncryptor)
             .register(raspInjector)
             .register(classEncryptor)
+            .register(*com.dexshield.core.pipeline.TransformLoader.load(config).toTypedArray())
         val result = pipeline.execute(pool)
         if (mappingFile != null) {
             MappingWriter().write(nameObfuscator.mapping, mappingFile)

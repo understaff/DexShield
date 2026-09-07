@@ -123,7 +123,13 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   (AGP variant hook, between compilation and R8/D8).
 - ✅ **Self-contained DEX parser** — dependency-free `.dex` reader for
   `analyze-apk` (class/method/string inventory + obfuscation heuristic).
-- ✅ **Extensible pipeline** — add a transformation by implementing an interface.
+- ✅ **Plugin SDK** — third parties extend the pipeline without touching the core.
+  Implement `com.dexshield.core.pipeline.Transform` (a no-arg-constructor class
+  with `name` / `isEnabled(config)` / `apply(pool, config)`) and register it
+  either by listing its FQN under `plugins:` in `dexshield.yml`, or by publishing
+  it on the classpath via `META-INF/services/com.dexshield.core.pipeline.Transform`
+  (auto-discovered with `ServiceLoader`). Custom transforms run after the built-in
+  phases; each decides whether to run via its own `isEnabled`.
 - ✅ **Unit & integration tests** — including real execution of the protected
   bytecode.
 
