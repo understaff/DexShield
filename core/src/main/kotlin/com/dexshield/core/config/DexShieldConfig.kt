@@ -32,8 +32,17 @@ data class ObfuscationConfig(
     val names: NameObfuscationConfig = NameObfuscationConfig(),
     val strings: StringObfuscationConfig = StringObfuscationConfig(),
     val controlFlow: ControlFlowConfig = ControlFlowConfig(),
+    /** Virtualización de métodos: traduce métodos elegibles a un bytecode
+     * propio ejecutado por un intérprete embebido (VM). MVP: métodos `static`
+     * aritméticos de enteros sin saltos. */
+    val virtualization: VirtualizationConfig = VirtualizationConfig(),
     /** Ofuscación de nombres en `resources.arsc` (backend DEX / `protect-apk`). */
     val resources: ResourceObfuscationConfig = ResourceObfuscationConfig()
+)
+
+data class VirtualizationConfig(
+    val enabled: Boolean = false,
+    val excludes: List<String> = emptyList()
 )
 
 data class ResourceObfuscationConfig(

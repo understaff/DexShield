@@ -64,6 +64,13 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   source-file from the final DEX.
 - ✅ **Control-flow obfuscation** — opaque predicates with junk branches that
   complicate static analysis without changing behavior.
+- 🔶 **Method virtualization (MVP)** — eligible methods are translated to a
+  custom stack-VM bytecode executed by an embedded interpreter (`vmrt.V`); the
+  original logic no longer exists as readable JVM/Dalvik. Current scope: `static`
+  integer-arithmetic methods (constants, argument loads, `+ − × `, negation) with
+  no branches — a decompiler sees only `return V.run("<isa-data>", {args})`.
+  Behaviour-preserving (verified by executing virtualized vs original). Broader
+  opcode/type/branch coverage is future work; not yet DexGuard-grade.
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
 - ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +
