@@ -86,8 +86,11 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
     component renaming + string encryption* boots and runs stably.
   - Trade-off: interpreter overhead per virtualized method — for production,
     target sensitive methods (license/signature/key-derivation) via `excludes`
-    rather than the whole app. Not yet covered: `try/catch`,
-    `invokedynamic`/lambdas, `DUP2`/`SWAP` (compound assignment).
+    rather than the whole app. **`try/catch` is supported** — exception handlers
+    are translated to a VM handler table and the interpreter dispatches by catch
+    type via the same R8-safe dispatcher (`instanceof`, no name lookup), so methods
+    that catch/`throw` (like license/signature logic) virtualize too. Not yet
+    covered: `invokedynamic`/lambdas, `DUP2`/`SWAP` (compound assignment).
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
 - ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +

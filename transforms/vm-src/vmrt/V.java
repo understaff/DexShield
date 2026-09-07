@@ -17,6 +17,11 @@ package vmrt;
  *   36 POP 37 DUP 38 CHECKCAST(no-op) 39 NEW(marcador) · 40 idx n CALLV (void) ·
  *   44 idx n INIT (new+<init> vía disp, sustituye marcador) · 45..57 long ·
  *   58..62 conv (I2L L2I I2B I2C I2S) · 63 NEWARRAY 64 ARRAYLENGTH 65 AGET 66 APUT
+ *   · 67..92 float/double (arit/cmp/conv) · 93 ATHROW
+ *
+ * try/catch: `handlers` = grupos "start,end,handler,typeIdx" (por '|'); cada paso
+ * va en try/catch, y al lanzarse una excepción se busca el handler cuyo rango cubre
+ * el PC y cuyo tipo la captura (instanceof vía disp, R8-safe; typeIdx -1 = catch-any).
  *
  * CALL/CALLV/INIT: n = nº de args a sacar de la pila (incluye receptor en a[0]
  * para instancia). disp.d(idx,args) devuelve el resultado boxeado (null si void).
@@ -29,14 +34,48 @@ public final class V {
     private static float fv(Object o) { return ((Float) o).floatValue(); }
     private static double dv(Object o) { return ((Double) o).doubleValue(); }
 
-    public static Object run(String program, Object[] args, Disp disp, Object[] pool) {
+    /** Relanza cualquier Throwable (incl. checked) sin declararlo. */
+    @SuppressWarnings("unchecked")
+    private static <T extends Throwable> void sneaky(Throwable e) throws T { throw (T) e; }
+
+    /** Tabla de handlers: grupos de 4 ints (start,end,handler,typeIdx) por '|'. */
+    private static int[] parseHandlers(String h) {
+        if (h == null || h.length() == 0) return new int[0];
+        String[] g = h.split("\\|");
+        int[] out = new int[g.length * 4];
+        for (int k = 0; k < g.length; k++) {
+            int c = g[k].indexOf(','), c2 = g[k].indexOf(',', c + 1), c3 = g[k].indexOf(',', c2 + 1);
+            out[k * 4]     = Integer.parseInt(g[k].substring(0, c));
+            out[k * 4 + 1] = Integer.parseInt(g[k].substring(c + 1, c2));
+            out[k * 4 + 2] = Integer.parseInt(g[k].substring(c2 + 1, c3));
+            out[k * 4 + 3] = Integer.parseInt(g[k].substring(c3 + 1));
+        }
+        return out;
+    }
+
+    /** Primer handler cuyo rango cubre [pc] y cuyo tipo captura [ex] (o catch-any). */
+    private static int findHandler(int[] H, int pc, Throwable ex, Disp disp) {
+        for (int g = 0; g < H.length; g += 4) {
+            if (pc >= H[g] && pc < H[g + 1]) {
+                int typeIdx = H[g + 3];
+                if (typeIdx < 0) return H[g + 2];                       // finally / catch-any
+                if (Boolean.TRUE.equals(disp.d(typeIdx, new Object[]{ ex }))) return H[g + 2];
+            }
+        }
+        return -1;
+    }
+
+    public static Object run(String program, Object[] args, Disp disp, Object[] pool, String handlers) {
         String[] t = program.split(";");
+        int[] H = parseHandlers(handlers);
         Object[] st = new Object[128];
         Object[] vars = new Object[128];
         System.arraycopy(args, 0, vars, 0, args.length);
         int sp = 0;
         int i = 0;
         while (i < t.length) {
+            int pcStart = i;
+          try {
             int op = Integer.parseInt(t[i++]);
             switch (op) {
                 case 0:  st[sp++] = Integer.valueOf(Integer.parseInt(t[i++])); break;   // PUSH
@@ -180,8 +219,14 @@ public final class V {
                 case 90: st[sp - 1] = (int) dv(st[sp - 1]); break;     // D2I
                 case 91: st[sp - 1] = (long) dv(st[sp - 1]); break;    // D2L
                 case 92: st[sp - 1] = (float) dv(st[sp - 1]); break;   // D2F
+                case 93: sneaky((Throwable) st[--sp]); break;          // ATHROW
                 default: throw new IllegalStateException("bad op " + op);
             }
+          } catch (Throwable ex) {
+            int h = findHandler(H, pcStart, ex, disp);
+            if (h < 0) sneaky(ex);        // sin handler: propaga fuera de run()
+            sp = 0; st[sp++] = ex; i = h; // entra al handler: pila = {excepción}
+          }
         }
         return null;
     }

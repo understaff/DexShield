@@ -74,14 +74,16 @@ class MethodVirtualizer : Transform {
         const val FCMPL = 79; const val FCMPG = 80; const val DCMPL = 81; const val DCMPG = 82
         const val I2F = 83; const val I2D = 84; const val L2F = 85; const val L2D = 86; const val F2I = 87
         const val F2L = 88; const val F2D = 89; const val D2I = 90; const val D2L = 91; const val D2F = 92
+        const val ATHROW = 93
 
         const val VM_OWNER = "vmrt/V"
+        const val BOOLEAN = "java/lang/Boolean"
         const val FLOAT = "java/lang/Float"
         const val DOUBLE = "java/lang/Double"
         const val DISP_IFACE = "vmrt/Disp"
         const val VM_NAME = "run"
-        // run(String program, Object[] args, vmrt/Disp disp, Object[] pool) : Object
-        const val VM_DESC = "(Ljava/lang/String;[Ljava/lang/Object;Lvmrt/Disp;[Ljava/lang/Object;)Ljava/lang/Object;"
+        // run(String program, Object[] args, vmrt/Disp disp, Object[] pool, String handlers) : Object
+        const val VM_DESC = "(Ljava/lang/String;[Ljava/lang/Object;Lvmrt/Disp;[Ljava/lang/Object;Ljava/lang/String;)Ljava/lang/Object;"
         const val DISP_METHOD = "\$vmd"
         const val DISP_MDESC = "(I[Ljava/lang/Object;)Ljava/lang/Object;"
         const val SYNTH_SUFFIX = "\$Vm"
@@ -120,7 +122,7 @@ class MethodVirtualizer : Transform {
                 if (com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.KEEP)) continue
                 if (annotatedOnly && !com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.VIRTUALIZE)) continue
                 val t = tryTranslate(method, externTable) ?: continue
-                replaceBody(method, t.program, t.pool, node.name)
+                replaceBody(method, t.program, t.pool, t.handlers, node.name)
                 virtualizedCount++; anyInClass = true
             }
             if (anyInClass) {
@@ -142,8 +144,9 @@ class MethodVirtualizer : Transform {
      *  resuelven su destino en la 2ª pasada, con el mapa de offsets de label). */
     private class Emit(val len: Int, val gen: (Map<LabelNode, Int>) -> List<Int>)
 
-    /** Programa VM + `pool` de constantes de referencia (String/Long) del método. */
-    private class Translated(val program: List<Int>, val pool: List<Any>)
+    /** Programa VM + `pool` de constantes + tabla de handlers try/catch.
+     *  Cada handler es (startTok, endTok, handlerTok, typeExternIdx|-1). */
+    private class Translated(val program: List<Int>, val pool: List<Any>, val handlers: List<IntArray>)
 
     /** Tipo soportado en pila/firmas: int, long, objeto o array. */
     private fun typeOk(t: Type) =
@@ -179,9 +182,21 @@ class MethodVirtualizer : Transform {
         }
         if (real < 3 || emit.isEmpty()) return null
 
+        // Tabla de handlers: traduce cada try/catch a offsets de token. El tipo
+        // capturado se resuelve por el despachador (INSTANCEOF real, R8-safe), no
+        // por nombre; `finally`/catch-any (type == null) usa typeIdx = -1.
+        val handlers = ArrayList<IntArray>()
+        for (tcb in method.tryCatchBlocks.orEmpty()) {
+            val s = labelOffset[tcb.start] ?: return null
+            val e = labelOffset[tcb.end] ?: return null
+            val h = labelOffset[tcb.handler] ?: return null
+            val typeIdx = if (tcb.type != null) ext(externTable, ExternOp('T', tcb.type, "", "")) else -1
+            handlers.add(intArrayOf(s, e, h, typeIdx))
+        }
+
         val prog = ArrayList<Int>()
         for (e in emit) prog.addAll(e.gen(labelOffset))
-        return Translated(prog, poolTable.keys.toList())
+        return Translated(prog, poolTable.keys.toList(), handlers)
     }
 
     /** Registra un ExternOp y devuelve su índice en la tabla de la clase. */
@@ -315,6 +330,7 @@ class MethodVirtualizer : Transform {
             Opcodes.DUP -> k(DUP)
             Opcodes.CHECKCAST -> k(CHECKCAST)
             Opcodes.NEW -> k(NEW)
+            Opcodes.ATHROW -> k(ATHROW)
             Opcodes.GOTO -> jump(GOTO, insn)
             Opcodes.IFEQ -> jump(IFEQ, insn)
             Opcodes.IFNE -> jump(IFNE, insn)
@@ -345,8 +361,8 @@ class MethodVirtualizer : Transform {
         return Emit(2) { off -> listOf(vmOp, off[target] ?: error("label sin offset")) }
     }
 
-    /** Reemplaza el cuerpo por `return (T) V.run(prog, {args}, new <Clase>$Vm(), {pool})`. */
-    private fun replaceBody(method: MethodNode, program: List<Int>, pool: List<Any>, ownerClass: String) {
+    /** Reemplaza el cuerpo por `return (T) V.run(prog, {args}, new <Clase>$Vm(), {pool}, handlers)`. */
+    private fun replaceBody(method: MethodNode, program: List<Int>, pool: List<Any>, handlers: List<IntArray>, ownerClass: String) {
         val isStatic = method.access and Opcodes.ACC_STATIC != 0
         val params = Type.getArgumentTypes(method.desc)
         val ret = Type.getReturnType(method.desc)
@@ -391,6 +407,8 @@ class MethodVirtualizer : Transform {
                 }
                 add(InsnNode(Opcodes.AASTORE))
             }
+            // String handlers: "start,end,handler,type|..." ('' si no hay try/catch)
+            add(LdcInsnNode(handlers.joinToString("|") { "${it[0]},${it[1]},${it[2]},${it[3]}" }))
             add(MethodInsnNode(Opcodes.INVOKESTATIC, VM_OWNER, VM_NAME, VM_DESC, false))
             when (ret.sort) {
                 Type.INT -> {
@@ -525,6 +543,12 @@ class MethodVirtualizer : Transform {
                 loadArg(il, 1, Type.getType(op.desc))
                 il.add(FieldInsnNode(Opcodes.PUTFIELD, op.owner, op.name, op.desc))
                 il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'T' -> { // INSTANCEOF: ¿a[0] es del tipo capturado? -> Boolean (R8-safe)
+                il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(InsnNode(Opcodes.ICONST_0)); il.add(InsnNode(Opcodes.AALOAD))
+                il.add(TypeInsnNode(Opcodes.INSTANCEOF, op.owner))
+                il.add(MethodInsnNode(Opcodes.INVOKESTATIC, BOOLEAN, "valueOf", "(Z)Ljava/lang/Boolean;", false))
+                il.add(InsnNode(Opcodes.ARETURN))
             }
         }
     }
