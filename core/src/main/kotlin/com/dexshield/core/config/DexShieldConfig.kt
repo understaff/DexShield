@@ -50,6 +50,9 @@ data class ObfuscationConfig(
 
 data class VirtualizationConfig(
     val enabled: Boolean = false,
+    /** Si true, solo virtualiza los métodos anotados con `@Virtualize` (código
+     *  sensible), evitando el overhead de virtualizar toda la app. */
+    val annotatedOnly: Boolean = false,
     val excludes: List<String> = emptyList()
 )
 

@@ -105,8 +105,13 @@ class MethodVirtualizer : Transform {
             // despachador). Los índices de CALL de todos sus métodos apuntan aquí.
             val externTable = LinkedHashMap<ExternOp, Int>()
             var anyInClass = false
+            val annotatedOnly = config.obfuscation.virtualization.annotatedOnly
             for (method in node.methods.toList()) {
                 if (method.name == DISP_METHOD) continue
+                // Anotaciones: @DexShieldKeep excluye; con annotatedOnly solo se
+                // virtualizan los @Virtualize (protección dirigida al código sensible).
+                if (com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.KEEP)) continue
+                if (annotatedOnly && !com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.VIRTUALIZE)) continue
                 val t = tryTranslate(method, externTable) ?: continue
                 replaceBody(method, t.program, t.pool, node.name)
                 virtualizedCount++; anyInClass = true

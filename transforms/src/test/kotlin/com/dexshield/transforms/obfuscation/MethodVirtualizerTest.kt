@@ -441,6 +441,39 @@ class MethodVirtualizerTest : StringSpec({
         }
     }
 
+    "annotatedOnly: solo virtualiza los métodos @Virtualize" {
+        val cn = ClassNode().apply {
+            version = Opcodes.V1_8; access = Opcodes.ACC_PUBLIC; name = "sample/Ann"; superName = "java/lang/Object"
+        }
+        fun m(name: String): MethodNode = MethodNode(Opcodes.ACC_PUBLIC or Opcodes.ACC_STATIC, name, "(I)I", null, null).apply {
+            instructions = InsnList().apply {
+                add(VarInsnNode(Opcodes.ILOAD, 0)); add(IntInsnNode(Opcodes.BIPUSH, 31)); add(InsnNode(Opcodes.IMUL))
+                add(InsnNode(Opcodes.ICONST_1)); add(InsnNode(Opcodes.IADD)); add(InsnNode(Opcodes.IRETURN))
+            }
+        }
+        val sensible = m("sensible").apply {
+            invisibleAnnotations = mutableListOf(org.objectweb.asm.tree.AnnotationNode("Lcom/dexshield/annotations/Virtualize;"))
+        }
+        val normal = m("normal")
+        cn.methods.add(sensible); cn.methods.add(normal)
+        val cw = ClassWriter(ClassWriter.COMPUTE_FRAMES or ClassWriter.COMPUTE_MAXS); cn.accept(cw)
+
+        val cfg = DexShieldConfig(
+            project = ProjectConfig(name = "t"),
+            obfuscation = ObfuscationConfig(enabled = true,
+                virtualization = VirtualizationConfig(enabled = true, annotatedOnly = true))
+        )
+        val pool = ClassPool().apply { addClass(cw.toByteArray()) }
+        MethodVirtualizer().apply(pool, cfg)
+        val ann = pool.getClass("sample/Ann")!!.node
+        val opsOf = { n: String -> ann.methods.first { it.name == n }.instructions.toArray().map { it.opcode } }
+
+        // 'sensible' virtualizado (llama a V.run, sin IMUL propio); 'normal' intacto (con IMUL).
+        opsOf("sensible").contains(Opcodes.INVOKESTATIC).shouldBeTrue()
+        opsOf("sensible").contains(Opcodes.IMUL).shouldBeFalse()
+        opsOf("normal").contains(Opcodes.IMUL).shouldBeTrue()
+    }
+
     "no virtualiza métodos no soportados (instancia, no-int, con saltos)" {
         val cn = ClassNode().apply {
             version = Opcodes.V1_8; access = Opcodes.ACC_PUBLIC; name = "sample/Skip"; superName = "java/lang/Object"

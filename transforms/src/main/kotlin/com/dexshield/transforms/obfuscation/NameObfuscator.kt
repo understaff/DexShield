@@ -89,8 +89,9 @@ class NameObfuscator : Transform {
     ) {
         val internalName = programClass.name
 
-        // ¿keep? — marcar y no renombrar.
-        if (keepRules.matchesInternal(internalName)) {
+        // ¿keep? — por regla o por anotación @DexShieldKeep — marcar y no renombrar.
+        if (keepRules.matchesInternal(internalName) ||
+            com.dexshield.transforms.Annotations.classHas(programClass.node, com.dexshield.transforms.Annotations.KEEP)) {
             programClass.keep = true
             log.debug("Preservando (keep): {}", internalName)
             return
@@ -105,9 +106,10 @@ class NameObfuscator : Transform {
         val methodGen = NameGenerator()
         if (names.methods) {
             for (method in programClass.node.methods) {
-                // No renombrar constructores, <clinit>, ni main.
+                // No renombrar constructores, <clinit>, main, ni @DexShieldKeep.
                 if (method.name == "<init>" || method.name == "<clinit>") continue
                 if (method.name == "main") continue
+                if (com.dexshield.transforms.Annotations.methodHas(method, com.dexshield.transforms.Annotations.KEEP)) continue
                 val key = "$internalName.${method.name}${method.desc}"
                 remapMap[key] = methodGen.next()
             }
