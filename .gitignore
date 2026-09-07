@@ -65,3 +65,6 @@ local.properties
 !dex/src/test/resources/**
 !rasp-native/src/main/jniLibs/**
 # El .so se recompila con NDK/CMake; el jniLibs versionado es la copia de release.
+
+# VM runtime class is a shipped resource, not a build artifact
+!transforms/src/main/resources/vmrt/V.class
