@@ -168,9 +168,12 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
   - **Privacy** — activation sends only the key, a **non-reversible machine hash**
     (SHA-256 of hostname+user+arch, truncated), the tool version and the OS name.
     It **never** sends the APK, its code, strings or key material.
-  - **Tamper-resistance** — the plan is to distribute DexShield as closed,
-    obfuscated binaries (it protects itself) so the activation check is not
-    trivially strippable; self-obfuscation of the toolchain is on the roadmap.
+  - **Tamper-resistance** — DexShield protects itself: `./gradlew :cli:hardenSelf`
+    produces a distribution (`cli-<ver>-hardened.zip`) in which the activation
+    client (`check`/`resolveKey`/`validateOnline`) is **method-virtualized** (its
+    logic runs in the embedded VM, not as readable bytecode) and its strings are
+    encrypted, so the check is not trivially strippable. The release workflow ships
+    only this hardened distribution.
 
 ---
 

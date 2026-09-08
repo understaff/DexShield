@@ -1,0 +1,26 @@
+# Auto-protección del propio DexShield (dogfooding).
+#
+# Se aplica al jar `dexshield-core` DESPUÉS de compilar, sobre la distribución del
+# CLI: virtualiza los métodos anotados con @Virtualize (el cliente de licencia:
+# check/resolveKey/validateOnline) y cifra las cadenas del módulo. NO renombra
+# (para no romper clikt/Jackson/reflexión). Así el gate de activación deja de ser
+# bytecode legible y no es trivial de quitar.
+project:
+  name: dexshield-core
+
+obfuscation:
+  enabled: true
+  names:
+    classes: false
+    methods: false
+    fields: false
+  virtualization:
+    enabled: true
+    annotatedOnly: true      # solo lo marcado con @Virtualize (el cliente de licencia)
+  strings:
+    enabled: true
+    algorithm: aes-256
+
+# El propio proceso de protección no debe requerir licencia.
+licensing:
+  mode: off

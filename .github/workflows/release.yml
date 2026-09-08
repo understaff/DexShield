@@ -28,18 +28,18 @@ jobs:
       - name: Remove Windows-only TLS setting (no aplica en Linux)
         run: sed -i '/trustStoreType=WINDOWS-ROOT/d' gradle.properties
 
-      - name: Build release artifacts
+      - name: Build release artifacts (self-hardened CLI)
         run: >
           ./gradlew --no-daemon --stacktrace
-          :cli:distZip :cli:distTar
+          :cli:hardenSelf
           :gradle-plugin:jar
           :rasp-native:raspAar
 
       - name: Collect artifacts
         run: |
           mkdir -p dist
-          cp cli/build/distributions/*.zip dist/ 2>/dev/null || true
-          cp cli/build/distributions/*.tar dist/ 2>/dev/null || true
+          # Solo la distribución endurecida (gate de licencia virtualizado + strings cifradas).
+          cp cli/build/distributions/*-hardened.zip dist/ 2>/dev/null || true
           cp gradle-plugin/build/libs/*.jar dist/ 2>/dev/null || true
           cp rasp-native/build/outputs/aar/*.aar dist/ 2>/dev/null || true
           ls -la dist
