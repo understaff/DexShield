@@ -50,7 +50,7 @@ object NativeLoaderInjector {
         if (addLoader && classes.none { it.type == LOADER }) classes.add(loaderClass(opcodes, seed))
 
         val store = MemoryDataStore()
-        DexPool.writeTo(store, ImmutableDexFile(opcodes, classes))
+        DexWriter.writeTo(store, ImmutableDexFile(opcodes, classes), "encrypt-natives (NativeLoader)")
         return store.data
     }
 

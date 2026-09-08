@@ -209,7 +209,7 @@ object DexStringEncryptor {
         }
 
         val store = MemoryDataStore()
-        DexPool.writeTo(store, ImmutableDexFile(opcodes, outClasses))
+        DexWriter.writeTo(store, ImmutableDexFile(opcodes, outClasses), "encrypt-strings")
         return Result(store.data, encrypted, skipped)
     }
 
