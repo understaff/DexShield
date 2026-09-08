@@ -20,6 +20,7 @@ import org.objectweb.asm.tree.IntInsnNode
 import org.objectweb.asm.tree.JumpInsnNode
 import org.objectweb.asm.tree.LabelNode
 import org.objectweb.asm.tree.LdcInsnNode
+import org.objectweb.asm.tree.LookupSwitchInsnNode
 import org.objectweb.asm.tree.MethodInsnNode
 import org.objectweb.asm.tree.MethodNode
 import org.objectweb.asm.tree.TableSwitchInsnNode
@@ -78,6 +79,7 @@ class MethodVirtualizer : Transform {
         const val F2L = 88; const val F2D = 89; const val D2I = 90; const val D2L = 91; const val D2F = 92
         const val ATHROW = 93
         const val CONCAT = 94
+        const val TSWITCH = 95; const val LSWITCH = 96
 
         const val VM_OWNER = "vmrt/V"
         const val BOOLEAN = "java/lang/Boolean"
@@ -151,9 +153,14 @@ class MethodVirtualizer : Transform {
      *  Cada handler es (startTok, endTok, handlerTok, typeExternIdx|-1). */
     private class Translated(val program: List<Int>, val pool: List<Any>, val handlers: List<IntArray>)
 
-    /** Tipo soportado en pila/firmas: int, long, objeto o array. */
+    /** Tipos "int-width" de la JVM: en la pila viven como int (boxeados Integer). */
+    private fun isIntKind(t: Type) =
+        t.sort == Type.INT || t.sort == Type.BOOLEAN || t.sort == Type.BYTE ||
+            t.sort == Type.CHAR || t.sort == Type.SHORT
+
+    /** Tipo soportado en pila/firmas: int-width, long, float, double, objeto o array. */
     private fun typeOk(t: Type) =
-        t.sort == Type.INT || t.sort == Type.LONG || t.sort == Type.FLOAT || t.sort == Type.DOUBLE ||
+        isIntKind(t) || t.sort == Type.LONG || t.sort == Type.FLOAT || t.sort == Type.DOUBLE ||
             t.sort == Type.OBJECT || t.sort == Type.ARRAY
 
     private fun tryTranslate(method: MethodNode, externTable: LinkedHashMap<ExternOp, Int>): Translated? {
@@ -176,6 +183,7 @@ class MethodVirtualizer : Transform {
             when {
                 insn is LabelNode -> labelOffset[insn] = off
                 insn.opcode == -1 -> {}
+                insn.opcode == Opcodes.NOP -> {}
                 else -> {
                     val e = classify(insn, externTable, poolTable) ?: return null
                     emit.add(e); off += e.len; real++
@@ -333,6 +341,14 @@ class MethodVirtualizer : Transform {
             Opcodes.DUP -> k(DUP)
             Opcodes.CHECKCAST -> k(CHECKCAST)
             Opcodes.NEW -> k(NEW)
+            Opcodes.INSTANCEOF -> { // -> int 0/1 (vía dispatcher, R8-safe)
+                val idx = ext(externTable, ExternOp('i', (insn as TypeInsnNode).desc, "", ""))
+                Emit(3) { listOf(CALL, idx, 1) }
+            }
+            Opcodes.ANEWARRAY -> { // new T[len] (vía dispatcher, R8-safe)
+                val idx = ext(externTable, ExternOp('A', (insn as TypeInsnNode).desc, "", ""))
+                Emit(3) { listOf(CALL, idx, 1) }
+            }
             Opcodes.ATHROW -> k(ATHROW)
             Opcodes.GOTO -> jump(GOTO, insn)
             Opcodes.IFEQ -> jump(IFEQ, insn)
@@ -356,6 +372,24 @@ class MethodVirtualizer : Transform {
             Opcodes.GETSTATIC, Opcodes.GETFIELD, Opcodes.PUTSTATIC, Opcodes.PUTFIELD ->
                 classifyField(insn as FieldInsnNode, externTable)
             Opcodes.INVOKEDYNAMIC -> classifyIndy(insn as InvokeDynamicInsnNode, poolTable)
+            Opcodes.TABLESWITCH -> (insn as TableSwitchInsnNode).let { ts ->
+                val n = ts.max - ts.min + 1
+                Emit(4 + n) { off ->
+                    val l = ArrayList<Int>(4 + n)
+                    l.add(TSWITCH); l.add(ts.min); l.add(ts.max); l.add(off[ts.dflt] ?: error("label sin offset"))
+                    for (lab in ts.labels) l.add(off[lab] ?: error("label sin offset"))
+                    l
+                }
+            }
+            Opcodes.LOOKUPSWITCH -> (insn as LookupSwitchInsnNode).let { ls ->
+                val n = ls.keys.size
+                Emit(3 + 2 * n) { off ->
+                    val l = ArrayList<Int>(3 + 2 * n)
+                    l.add(LSWITCH); l.add(n); l.add(off[ls.dflt] ?: error("label sin offset"))
+                    for (k in 0 until n) { l.add(ls.keys[k]); l.add(off[ls.labels[k]] ?: error("label sin offset")) }
+                    l
+                }
+            }
             else -> null
         }
     }
@@ -409,7 +443,7 @@ class MethodVirtualizer : Transform {
         var s = 0
         if (!isStatic) { slots.add(Slot(0, 2)); s = 1 }
         for (p in params) {
-            val kind = when (p.sort) { Type.INT -> 0; Type.LONG -> 1; Type.FLOAT -> 3; Type.DOUBLE -> 4; else -> 2 }
+            val kind = when { isIntKind(p) -> 0; p.sort == Type.LONG -> 1; p.sort == Type.FLOAT -> 3; p.sort == Type.DOUBLE -> 4; else -> 2 }
             slots.add(Slot(s, kind)); s += p.size
         }
 
@@ -445,23 +479,23 @@ class MethodVirtualizer : Transform {
             // String handlers: "start,end,handler,type|..." ('' si no hay try/catch)
             add(LdcInsnNode(handlers.joinToString("|") { "${it[0]},${it[1]},${it[2]},${it[3]}" }))
             add(MethodInsnNode(Opcodes.INVOKESTATIC, VM_OWNER, VM_NAME, VM_DESC, false))
-            when (ret.sort) {
-                Type.INT -> {
+            when {
+                isIntKind(ret) -> {
                     add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER))
                     add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false))
-                    add(InsnNode(Opcodes.IRETURN))
+                    add(InsnNode(Opcodes.IRETURN))   // IRETURN cubre boolean/byte/char/short
                 }
-                Type.LONG -> {
+                ret.sort == Type.LONG -> {
                     add(TypeInsnNode(Opcodes.CHECKCAST, LONG))
                     add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false))
                     add(InsnNode(Opcodes.LRETURN))
                 }
-                Type.FLOAT -> {
+                ret.sort == Type.FLOAT -> {
                     add(TypeInsnNode(Opcodes.CHECKCAST, FLOAT))
                     add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, FLOAT, "floatValue", "()F", false))
                     add(InsnNode(Opcodes.FRETURN))
                 }
-                Type.DOUBLE -> {
+                ret.sort == Type.DOUBLE -> {
                     add(TypeInsnNode(Opcodes.CHECKCAST, DOUBLE))
                     add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, DOUBLE, "doubleValue", "()D", false))
                     add(InsnNode(Opcodes.DRETURN))
@@ -508,23 +542,23 @@ class MethodVirtualizer : Transform {
     /** Empuja el arg [k] (Object[] en local 1) coaccionado a [t]. */
     private fun loadArg(il: InsnList, k: Int, t: Type) {
         il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(pushInt(k)); il.add(InsnNode(Opcodes.AALOAD))
-        when (t.sort) {
-            Type.INT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false)) }
-            Type.LONG -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, LONG)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false)) }
-            Type.FLOAT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, FLOAT)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, FLOAT, "floatValue", "()F", false)) }
-            Type.DOUBLE -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, DOUBLE)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, DOUBLE, "doubleValue", "()D", false)) }
-            Type.ARRAY -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.descriptor))
+        when {
+            isIntKind(t) -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, INTEGER)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, INTEGER, "intValue", "()I", false)) }
+            t.sort == Type.LONG -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, LONG)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, LONG, "longValue", "()J", false)) }
+            t.sort == Type.FLOAT -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, FLOAT)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, FLOAT, "floatValue", "()F", false)) }
+            t.sort == Type.DOUBLE -> { il.add(TypeInsnNode(Opcodes.CHECKCAST, DOUBLE)); il.add(MethodInsnNode(Opcodes.INVOKEVIRTUAL, DOUBLE, "doubleValue", "()D", false)) }
+            t.sort == Type.ARRAY -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.descriptor))
             else -> il.add(TypeInsnNode(Opcodes.CHECKCAST, t.internalName))
         }
     }
 
-    /** Boxea el valor de tipo [t] recién dejado en la pila (int/long/float/double); refs quedan igual. */
+    /** Boxea el valor de tipo [t] recién dejado en la pila (int-width/long/float/double); refs quedan igual. */
     private fun box(il: InsnList, t: Type) {
-        when (t.sort) {
-            Type.INT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false))
-            Type.LONG -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
-            Type.FLOAT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, FLOAT, "valueOf", "(F)Ljava/lang/Float;", false))
-            Type.DOUBLE -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, DOUBLE, "valueOf", "(D)Ljava/lang/Double;", false))
+        when {
+            isIntKind(t) -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false))
+            t.sort == Type.LONG -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, LONG, "valueOf", "(J)Ljava/lang/Long;", false))
+            t.sort == Type.FLOAT -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, FLOAT, "valueOf", "(F)Ljava/lang/Float;", false))
+            t.sort == Type.DOUBLE -> il.add(MethodInsnNode(Opcodes.INVOKESTATIC, DOUBLE, "valueOf", "(D)Ljava/lang/Double;", false))
             else -> {}
         }
     }
@@ -579,10 +613,21 @@ class MethodVirtualizer : Transform {
                 il.add(FieldInsnNode(Opcodes.PUTFIELD, op.owner, op.name, op.desc))
                 il.add(InsnNode(Opcodes.ACONST_NULL)); il.add(InsnNode(Opcodes.ARETURN))
             }
-            'T' -> { // INSTANCEOF: ¿a[0] es del tipo capturado? -> Boolean (R8-safe)
+            'T' -> { // INSTANCEOF (handler): ¿a[0] es del tipo capturado? -> Boolean (R8-safe)
                 il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(InsnNode(Opcodes.ICONST_0)); il.add(InsnNode(Opcodes.AALOAD))
                 il.add(TypeInsnNode(Opcodes.INSTANCEOF, op.owner))
                 il.add(MethodInsnNode(Opcodes.INVOKESTATIC, BOOLEAN, "valueOf", "(Z)Ljava/lang/Boolean;", false))
+                il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'i' -> { // INSTANCEOF (expresión): a[0] instanceof T -> int 0/1 (R8-safe)
+                il.add(VarInsnNode(Opcodes.ALOAD, 1)); il.add(InsnNode(Opcodes.ICONST_0)); il.add(InsnNode(Opcodes.AALOAD))
+                il.add(TypeInsnNode(Opcodes.INSTANCEOF, op.owner))
+                il.add(MethodInsnNode(Opcodes.INVOKESTATIC, INTEGER, "valueOf", "(I)Ljava/lang/Integer;", false))
+                il.add(InsnNode(Opcodes.ARETURN))
+            }
+            'A' -> { // ANEWARRAY: new T[len]  (T real -> R8 lo renombra)
+                loadArg(il, 0, Type.INT_TYPE)
+                il.add(TypeInsnNode(Opcodes.ANEWARRAY, op.owner))
                 il.add(InsnNode(Opcodes.ARETURN))
             }
         }

@@ -1,5 +1,6 @@
 package com.dexshield.core.license
 
+import com.dexshield.annotations.Virtualize
 import com.dexshield.core.config.LicensingConfig
 import com.fasterxml.jackson.databind.ObjectMapper
 import java.io.File
@@ -27,6 +28,7 @@ object LicenseClient {
     private val home = File(System.getProperty("user.home"), ".dexshield")
 
     /** Verifica la licencia según [cfg]. [version] es la versión de la herramienta. */
+    @Virtualize
     fun check(cfg: LicensingConfig, version: String): Result {
         if (cfg.mode.equals("off", ignoreCase = true)) return Result(true, "")
 
@@ -58,6 +60,7 @@ object LicenseClient {
     }
 
     /** env DEXSHIELD_LICENSE > ~/.dexshield/license > config. */
+    @Virtualize
     private fun resolveKey(cfg: LicensingConfig): String? {
         System.getenv("DEXSHIELD_LICENSE")?.trim()?.takeIf { it.isNotEmpty() }?.let { return it }
         val f = File(home, "license")
@@ -66,6 +69,7 @@ object LicenseClient {
     }
 
     /** POST <endpoint>/api/validate {key, machineId, version, os}. true=válida, false=inválida. */
+    @Virtualize
     private fun validateOnline(endpoint: String, key: String, version: String): Boolean {
         val url = URL(endpoint.trimEnd('/') + "/api/validate")
         val conn = (url.openConnection() as HttpURLConnection).apply {

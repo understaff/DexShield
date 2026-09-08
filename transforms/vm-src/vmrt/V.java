@@ -235,6 +235,20 @@ public final class V {
                     }
                     st[sp++] = sb.toString();
                 } break;
+                case 95: {                                             // TABLESWITCH min max dflt lab..
+                    int min = Integer.parseInt(t[i++]); int max = Integer.parseInt(t[i++]);
+                    int dflt = Integer.parseInt(t[i++]);
+                    int cnt = max - min + 1; int base = i; i += cnt;
+                    int v = iv(st[--sp]);
+                    i = (v >= min && v <= max) ? Integer.parseInt(t[base + (v - min)]) : dflt;
+                } break;
+                case 96: {                                             // LOOKUPSWITCH n dflt (key lab)..
+                    int n = Integer.parseInt(t[i++]); int dflt = Integer.parseInt(t[i++]);
+                    int base = i; i += 2 * n;
+                    int v = iv(st[--sp]); int target = dflt;
+                    for (int k = 0; k < n; k++) { if (Integer.parseInt(t[base + 2 * k]) == v) { target = Integer.parseInt(t[base + 2 * k + 1]); break; } }
+                    i = target;
+                } break;
                 default: throw new IllegalStateException("bad op " + op);
             }
           } catch (Throwable ex) {

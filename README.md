@@ -93,8 +93,12 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
     concatenation is supported** — `invokedynamic` to `StringConcatFactory`
     (`makeConcat`/`makeConcatWithConstants`, i.e. Kotlin/javac string templates and
     `+`) is translated to a VM `CONCAT` op that bakes the constants into a recipe
-    and interleaves the dynamic args. Not yet covered: `boolean`/`char` stack type,
-    other `invokedynamic` (lambdas), `DUP2`/`SWAP` (compound assignment).
+    and interleaves the dynamic args. **`boolean`/`byte`/`char`/`short`,
+    `instanceof`, `new T[]` and `switch` (`table`/`lookup`, i.e. `when`) are
+    supported** — enough that the license/activation client itself virtualizes
+    end-to-end (its logic runs in the VM, not as readable bytecode, while still
+    performing the real network check). Not yet covered: other `invokedynamic`
+    (lambdas), `DUP2`/`SWAP` (compound assignment), `char` string-concat.
 - ✅ **Asset encryption** — AES-256, with `getResourceAsStream` rewritten to
   decrypt transparently at runtime.
 - ✅ **Class encryption** (opt-in) — bytecode encrypted to a `.dxenc` resource +
