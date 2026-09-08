@@ -21,6 +21,12 @@ pipeline (pre-D8, ASM-based) and the **DEX backend** that rewrites the *final*
 
 ---
 
+## Documentation
+
+- [docs/CONFIGURATION.md](docs/CONFIGURATION.md) — `dexshield.yml` schema reference + `protect-apk` flags (stable 1.x surface).
+- [docs/LIMITATIONS.md](docs/LIMITATIONS.md) — known limitations and honest PCI/MPoC alignment (support, not certification).
+- [docs/ONBOARDING.md](docs/ONBOARDING.md) — licensee onboarding: get a key, install, integrate, verify.
+
 ## Features
 
 ### Name obfuscation (complete)
