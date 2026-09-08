@@ -17,7 +17,7 @@ import com.dexshield.transforms.DexShield
 import java.io.File
 
 /** Versión de la herramienta reportada al portal de licencias. */
-private const val DEXSHIELD_VERSION = "0.2.0"
+private const val DEXSHIELD_VERSION = "1.0.0-rc1"
 
 /**
  * Verificación de registro/licencia antes de ejecutar cualquier subcomando.
