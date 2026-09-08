@@ -403,8 +403,7 @@ evaluation is stated as preliminary.
 
 ### Benchmarks
 
-Measured, reproducible numbers — full write-up and charts at
-**[garibayivan.github.io/DexShield/benchmarks.html](https://garibayivan.github.io/DexShield/benchmarks.html)**.
+Measured, reproducible numbers (see [`bench/`](bench)).
 
 **Size & speed** ([`bench/perf`](bench/perf), 60-class string-dense corpus):
 
