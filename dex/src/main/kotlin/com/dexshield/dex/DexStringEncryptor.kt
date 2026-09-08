@@ -334,9 +334,14 @@ object DexStringEncryptor {
                     Rewriter { t -> if (t == RUNTIME_TYPE) runtimeType else t }
                 override fun getMethodReferenceRewriter(rewriters: Rewriters):
                     Rewriter<org.jf.dexlib2.iface.reference.MethodReference> = Rewriter { m ->
-                    if (m.definingClass == RUNTIME_TYPE && m.name == RUNTIME_METHOD)
-                        ImmutableMethodReference(runtimeType, runtimeMethod, m.parameterTypes, m.returnType)
-                    else org.jf.dexlib2.immutable.reference.ImmutableMethodReference.of(m)
+                    // Renombra el definingClass de TODOS los métodos del runtime
+                    // (incluidos <clinit>/<init>), no solo `d`; si no, sus métodos
+                    // quedarían con definingClass = viejo tipo mientras la clase se
+                    // renombra -> "Mismatched defining class for class_data_item".
+                    if (m.definingClass == RUNTIME_TYPE) {
+                        val nm = if (m.name == RUNTIME_METHOD) runtimeMethod else m.name
+                        ImmutableMethodReference(runtimeType, nm, m.parameterTypes, m.returnType)
+                    } else org.jf.dexlib2.immutable.reference.ImmutableMethodReference.of(m)
                 }
             })
             rt = rewriter.dexFileRewriter.rewrite(rt)

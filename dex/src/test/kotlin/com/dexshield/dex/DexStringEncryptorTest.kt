@@ -109,6 +109,17 @@ class DexStringEncryptorTest : StringSpec({
         val result = DexStringEncryptor.encrypt(fixture())
         result.dexBytes.indexOfSub(plain) shouldBe -1
     }
+
+    "el DEX de salida es estructuralmente válido: definingClass de cada método = su clase" {
+        // Regresión del bug 'Mismatched defining class': una semilla no-default
+        // fuerza el renombrado diversificado del runtime, donde <clinit>/<init>
+        // quedaban con el definingClass viejo mientras la clase se renombraba.
+        val result = DexStringEncryptor.encrypt(fixture(), seed = 0x0908070605040302L)
+        val dex = DexBackedDexFile(Opcodes.getDefault(), result.dexBytes)
+        for (cls in dex.classes) for (m in cls.methods) {
+            m.definingClass shouldBe cls.type
+        }
+    }
 })
 
 /** Primer índice de [needle] en el receptor, o -1. */
