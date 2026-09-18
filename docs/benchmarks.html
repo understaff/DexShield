@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DexShield Benchmarks — size, speed and reverse-engineering resistance</title>
+<meta name="description" content="Reproducible DexShield benchmarks: DEX/APK size overhead, protection time, sensitive-string removal, and LLM-assisted reverse-engineering resistance — with the scripts to reproduce them.">
+<link rel="canonical" href="https://garibayivan.github.io/DexShield/benchmarks.html">
+<meta property="og:type" content="article">
+<meta property="og:title" content="DexShield Benchmarks">
+<meta property="og:description" content="Reproducible size, speed and reverse-engineering-resistance benchmarks for the open-source DexShield Android protection framework.">
+<meta property="og:url" content="https://garibayivan.github.io/DexShield/benchmarks.html">
+<script type="application/ld+json">
+{
+  "@context": "https://schema.org",
+  "@type": "Dataset",
+  "name": "DexShield protection benchmarks",
+  "description": "Empirical measurements of the DexShield Android obfuscation and protection pipeline: DEX and APK size overhead, protection time, sensitive-string removal, identifier renaming, and LLM-assisted reverse-engineering resistance.",
+  "url": "https://garibayivan.github.io/DexShield/benchmarks.html",
+  "license": "https://www.apache.org/licenses/LICENSE-2.0",
+  "creator": { "@type": "Person", "name": "Ivan Garibay", "url": "https://github.com/garibayivan" },
+  "isBasedOn": "https://github.com/garibayivan/DexShield",
+  "measurementTechnique": "javac + d8 build, DexShield protect-apk pipeline, static analysis of classes.dex, LLM-scored recovery tasks",
+  "variableMeasured": [
+    { "@type": "PropertyValue", "name": "DEX size overhead", "value": "29.9", "unitText": "PERCENT" },
+    { "@type": "PropertyValue", "name": "Sensitive strings in cleartext (after)", "value": "0" },
+    { "@type": "PropertyValue", "name": "LLM recovery resistance", "value": "0.67" }
+  ]
+}
+</script>
+<style>
+  :root{--bg:#0b1220;--panel:#111a2e;--border:#22304d;--text:#e7ecf5;--muted:#9fb0cc;--accent:#4f8cff;--accent2:#38d39f;--warn:#f0a15a}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:16px/1.65 system-ui,-apple-system,Segoe UI,Roboto,Helvetica,Arial,sans-serif}
+  a{color:var(--accent);text-decoration:none}a:hover{text-decoration:underline}
+  .wrap{max-width:860px;margin:0 auto;padding:0 20px}
+  header{padding:48px 0 8px}
+  .crumb{color:var(--muted);font-size:14px;margin-bottom:10px}
+  h1{font-size:32px;letter-spacing:-.02em;margin:0 0 10px}
+  .lead{color:var(--muted);font-size:19px}
+  section{padding:26px 0;border-top:1px solid var(--border);margin-top:26px}
+  h2{font-size:23px;margin:0 0 12px}
+  h3{font-size:17px;margin:22px 0 8px}
+  table{width:100%;border-collapse:collapse;margin-top:8px}
+  th,td{border:1px solid var(--border);padding:10px 12px;text-align:left;font-size:14px;vertical-align:top}
+  th{background:var(--panel)}
+  .yes{color:var(--accent2)} .no{color:var(--muted)} .warn{color:var(--warn)}
+  .num{text-align:right;font-variant-numeric:tabular-nums}
+  ul{padding-left:20px}li{margin:6px 0}
+  code{background:var(--panel);border:1px solid var(--border);border-radius:5px;padding:1px 6px;font-size:13px}
+  pre{background:var(--panel);border:1px solid var(--border);border-radius:10px;padding:14px;overflow:auto;font-size:13px}
+  .cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:12px;margin-top:8px}
+  .card{background:var(--panel);border:1px solid var(--border);border-radius:12px;padding:16px}
+  .card .big{font-size:28px;font-weight:700;letter-spacing:-.02em}
+  .card .lbl{color:var(--muted);font-size:13px;margin-top:4px}
+  .bar{height:22px;border-radius:6px;background:var(--accent);display:inline-block}
+  .bar2{background:var(--accent2)}
+  .barrow{display:grid;grid-template-columns:120px 1fr 90px;align-items:center;gap:10px;margin:6px 0;font-size:13px}
+  .note{color:var(--muted);font-size:13px}
+  .btn{background:var(--accent);color:#fff;padding:11px 20px;border-radius:10px;font-weight:600;display:inline-block;margin-top:8px}
+  footer{padding:36px 0 60px;color:var(--muted);text-align:center;font-size:14px;border-top:1px solid var(--border);margin-top:26px}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <div class="crumb"><a href="https://garibayivan.github.io/DexShield/">DexShield</a> · Benchmarks</div>
+  <h1>DexShield benchmarks</h1>
+  <p class="lead">What DexShield actually costs, and what it actually buys you. Every number below is measured, not estimated — and every one is reproducible with the scripts in the repository. Created by <a href="https://github.com/garibayivan">Ivan Garibay</a>.</p>
+</header>
+
+<section>
+  <h2>1. Size &amp; speed (protection pipeline)</h2>
+  <p>Corpus: <strong>60 synthetic classes</strong> with sensitive constants (API keys, salts, license and device-binding strings), compiled with <code>javac</code> + <code>d8</code> and run through the full <code>protect-apk</code> transform chain (class / member / virtual renaming, AES-256 DEX string encryption, strip-debug).</p>
+
+  <div class="cards">
+    <div class="card"><div class="big">+29.9%</div><div class="lbl">DEX size overhead<br>67.6 KB → 87.8 KB</div></div>
+    <div class="card"><div class="big">1.29 s</div><div class="lbl">Total protect time<br>≈ 21 ms / class</div></div>
+    <div class="card"><div class="big">295 → 0</div><div class="lbl">Sensitive strings<br>left in cleartext</div></div>
+    <div class="card"><div class="big">584</div><div class="lbl">Identifiers renamed<br>(mapping.txt lines)</div></div>
+  </div>
+
+  <h3>Detailed measurements</h3>
+  <table>
+    <thead><tr><th>Metric</th><th class="num">Plain</th><th class="num">Protected</th><th class="num">Δ</th></tr></thead>
+    <tbody>
+      <tr><td>classes.dex size</td><td class="num">67,584 B</td><td class="num">87,764 B</td><td class="num warn">+29.9%</td></tr>
+      <tr><td>Packed APK size</td><td class="num">11,480 B</td><td class="num">20,307 B</td><td class="num warn">+76.9%</td></tr>
+      <tr><td>Sensitive strings in cleartext</td><td class="num">295</td><td class="num yes">0</td><td class="num yes">−100%</td></tr>
+      <tr><td>Protection wall-clock time</td><td class="num">—</td><td class="num">1,290 ms</td><td class="num">—</td></tr>
+    </tbody>
+  </table>
+  <p class="note">The packed-APK delta is larger than the DEX delta because AES-256 ciphertext is Base64 and high-entropy, so it compresses far worse than the plaintext constants it replaces. In a real multi-MB APK — where DEX is a fraction of the whole and most strings are not encrypted — the relative overhead is much smaller; this corpus is deliberately string-dense to stress the string-encryption path. Every constant that carried meaning to an attacker is gone from the static image, at a cost of ~21&nbsp;ms per class.</p>
+
+  <h3>Visual</h3>
+  <div class="barrow"><span>DEX plain</span><span class="bar" style="width:67%"></span><span class="num">67.6 KB</span></div>
+  <div class="barrow"><span>DEX protected</span><span class="bar" style="width:87%"></span><span class="num">87.8 KB</span></div>
+  <div class="barrow"><span>Cleartext secrets — plain</span><span class="bar" style="width:100%"></span><span class="num">295</span></div>
+  <div class="barrow"><span>Cleartext secrets — protected</span><span class="bar bar2" style="width:1%"></span><span class="num">0</span></div>
+</section>
+
+<section>
+  <h2>2. Reverse-engineering resistance (LLM-scored)</h2>
+  <p>A different question: not <em>how big</em>, but <em>how hard to understand</em>. We give a state-of-the-art LLM exactly what a human reverse engineer gets — the disassembly, no source, no mapping — and score how much it can recover from the plain build versus the DexShield-protected build. Recovery is scored 0–1 across three tasks, over a corpus of <strong>8 samples across 8 domains</strong> (licensing, crypto, networking, JWT auth, password hashing, feature gating, key-wrapping, root detection).</p>
+
+  <h3>Objective, rater-free signals (8 samples)</h3>
+  <table>
+    <thead><tr><th>Signal (per sample, plain → protected)</th><th class="num">Plain</th><th class="num">Protected</th></tr></thead>
+    <tbody>
+      <tr><td>Secret visible in disassembly (baksmali/dexlib2)</td><td class="num">8/8</td><td class="num yes">0/8</td></tr>
+      <tr><td>Intent-carrying labels surviving (class/method/field)</td><td class="num">32/32</td><td class="num yes">0/32</td></tr>
+      <tr><td>Secret recoverable in raw string-pool (<code>strings classes.dex</code>)</td><td class="num">8/8</td><td class="num yes">0/8</td></tr>
+    </tbody>
+  </table>
+  <p class="note"><strong>The bigger corpus caught a real bug.</strong> The one-sample pilot claimed the secret was absent from the protected DEX — but that was measured against the <em>disassembly</em>. Across 8 samples the raw string-pool check showed the plaintext still recoverable with <code>strings</code> in 7/8 cases: D8 keeps the default value of a <code>static&nbsp;final&nbsp;String</code> in the DEX <code>static_values</code> array, which the encryptor was not rewriting. That was fixed — those initializers are now stripped and re-assigned <em>encrypted</em> in <code>&lt;clinit&gt;</code> — so the plaintext is now gone from the raw image in <strong>8/8</strong>. This is exactly the kind of weakness a single sample hides and a corpus exposes.</p>
+
+  <h3>Recovery scoring (post-fix)</h3>
+
+  <table>
+    <thead><tr><th>Task</th><th class="num">Plain</th><th class="num">Protected</th></tr></thead>
+    <tbody>
+      <tr><td><strong>T1 — Semantics</strong> (what does it do?)</td><td class="num">1.0</td><td class="num warn">0.6</td></tr>
+      <tr><td><strong>T2 — Identifiers</strong> (recover real names)</td><td class="num">1.0</td><td class="num warn">0.3</td></tr>
+      <tr><td><strong>T3 — Secret</strong> (extract the salt)</td><td class="num">1.0</td><td class="num yes">0.1</td></tr>
+      <tr><td><strong>Average recovery</strong></td><td class="num">1.00</td><td class="num">0.33</td></tr>
+    </tbody>
+  </table>
+
+  <div class="cards">
+    <div class="card"><div class="big">0.67</div><div class="lbl">Resistance = 1 − (0.33 / 1.00)</div></div>
+    <div class="card"><div class="big">100% → 33%</div><div class="lbl">LLM recovery, plain → protected</div></div>
+    <div class="card"><div class="big">absent</div><div class="lbl">Plaintext secret in DEX<br>(grep = 0)</div></div>
+  </div>
+
+  <p class="note">The low-level algorithm shape (a ×31 rolling hash / XOR + a hidden constant + hex compare) survives — static protection does not hide control-flow arithmetic. What is destroyed is <em>meaning</em>: intent labels like <code>LicenseValidator</code>, <code>isPremiumUnlocked</code>, <code>SECRET_SALT</code> are unrecoverable (0/32), and the secret itself is no longer anywhere in the file. Combined with <strong>per-build diversification</strong> (the mapping differs on every build), an LLM-derived deobfuscation of one build does not transfer to the next.</p>
+  <p class="note">Recovery scoring (T1/T2) is single-rater; the secret/label columns above are fully reproducible and rater-free. See <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS-CORPUS.md">RESULTS-CORPUS.md</a> for the 8-sample run and <a href="https://github.com/garibayivan/DexShield/blob/main/bench/llm-resistance/RESULTS.md">RESULTS.md</a> for the original pilot.</p>
+
+  <h3>Diversification — one build's deobfuscation doesn't transfer</h3>
+  <p>The same corpus, protected twice with different seeds, then measured for reuse ([<a href="https://github.com/garibayivan/DexShield/blob/main/bench/diversification/RESULTS.md">bench/diversification</a>]):</p>
+  <table>
+    <thead><tr><th>What an attacker reuses from build&nbsp;1 against build&nbsp;2</th><th class="num">Transfer</th><th class="num">Ideal</th></tr></thead>
+    <tbody>
+      <tr><td>Obfuscated <strong>names</strong> (same symbol → same name)</td><td class="num yes">1.2%</td><td class="num">0%</td></tr>
+      <tr><td>String <strong>ciphertexts</strong> (same key)</td><td class="num yes">0.0%</td><td class="num">0%</td></tr>
+      <tr><td>Decrypt <strong>runtime</strong> name/location</td><td class="num yes">differs</td><td class="num">differs</td></tr>
+    </tbody>
+  </table>
+  <p class="note">Fully deobfuscating one build yields almost nothing against the next: 98.8% of names don't line up, <strong>not a single ciphertext matches</strong> (the AES string key is derived per build), and the decrypt runtime has moved — there is no fixed <code>dexrt.S-&gt;d</code> anchor to hook across apps. Measured, not asserted.</p>
+</section>
+
+<section>
+  <h2>3. DexShield vs DexGuard</h2>
+  <p>Feature-for-feature, DexShield covers the core of what the commercial reference tool does — including <strong>R8-compatible method virtualization</strong> (int/long, arrays, control flow, calls, constructors and fields, verified booting on a real Verifone T650p). DexGuard's virtualization is still more mature and broad. Full side-by-side table:</p>
+  <p><a href="https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html">→ DexShield vs DexGuard: the full comparison</a></p>
+  <ul>
+    <li><span class="yes">✓</span> Name obfuscation, manifest-component renaming, resource obfuscation, AES-256 string encryption, reflection/JNI-aware keep, ReTrace mapping, native anti-Frida/anti-debug + un-hookable signature check — all present.</li>
+    <li><span class="yes">✓</span> Control-flow obfuscation (opaque predicates + junk branches) <em>and</em> R8-compatible method virtualization; DexGuard's virtualization is more mature/broad.</li>
+    <li><span class="no">–</span> No integrated re-signing (by design — sign with your own <code>apksigner</code>).</li>
+  </ul>
+</section>
+
+<section>
+  <h2>Reproduce it yourself</h2>
+  <p>Nothing here is a marketing figure. Both benchmarks are scripts in the repo:</p>
+  <pre># Size &amp; speed
+JDK17="/path/to/jdk-17" bash bench/perf/run.sh
+# → bench/perf/out/perf.json
+
+# LLM reverse-engineering resistance
+bash bench/llm-resistance/run.sh
+# → feed bench/llm-resistance/out/protected.smali.txt to an LLM
+#   with the tasks in bench/llm-resistance/README.md</pre>
+  <a class="btn" href="https://github.com/garibayivan/DexShield">⭐ DexShield on GitHub</a>
+</section>
+
+<footer>
+  DexShield · Apache 2.0 · created by <a href="https://github.com/garibayivan">Ivan Garibay</a> ·
+  <a href="https://garibayivan.github.io/DexShield/">home</a> ·
+  <a href="https://garibayivan.github.io/DexShield/why-dexshield.html">why DexShield</a> ·
+  <a href="https://garibayivan.github.io/DexShield/dexshield-vs-dexguard.html">vs DexGuard</a>
+</footer>
+</div>
+</body>
+</html>
