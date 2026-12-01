@@ -1,11 +1,11 @@
 name: Release
 
 # Publica artefactos en un GitHub Release al empujar un tag vX.Y.Z.
+
 on:
   push:
     tags: [ 'v*' ]
   workflow_dispatch:
-
 permissions:
   contents: write   # crear el Release y subir artefactos
 
